@@ -39,6 +39,18 @@ def mirror_labels(L, lo_x, ids):
     M = np.full_like(L, UNK); ok = (j >= 0) & (j < nx); M[j[ok]] = lut[L[i[ok]]]
     return M
 
+AIR_SEEDS = ('sinus_maxillary', 'sinus_frontal', 'nasopharynx', 'oropharynx', 'hypopharynx', 'nasal_cavity_right', 'nasal_cavity_left', 'Glottis')
+
+def clean_air(L, ids):
+    """plain air (basic class 4) is airway only where it joins the nose, sinuses or throat without passing through the
+    trachea or the ear canals; the rest becomes unknown (255). That rest is lung tops at the bottom of scans that reach the
+    shoulders, and air in the outer-ear folds (2026-11-28: PDDCA carried 100-450 ml of it per head and taught MARROW-1.1
+    stray air beside the ears)."""
+    from scipy import ndimage as ndi
+    air = L == 4; seed = np.isin(L, [ids[n] for n in AIR_SEEDS if n in ids])
+    lab, _ = ndi.label(air | seed, structure=np.ones((3, 3, 3))); keep = np.unique(lab[seed]); keep = keep[keep > 0]
+    L = L.copy(); L[air & ~np.isin(lab, keep)] = UNK; return L
+
 def assemble(out, ts_repo='gardianofthedarkness/totalsegmentator-ct-v201', hs_repo='gardianofthedarkness/hanseg-ct-mr', limit=0):
     """the 103 named-label heads (TotalSegmentator 61 + HaN-Seg 42, F1's set) in one folder with index.json; splits as F1
     (TotalSegmentator: its own; HaN-Seg: i % 5 test / val / train, as every earlier run)"""
@@ -61,6 +73,9 @@ def assemble(out, ts_repo='gardianofthedarkness/totalsegmentator-ct-v201', hs_re
         d3 = snapshot_download(pr, repo_type='dataset', allow_patterns=['face_v1_headframe_s1/%s.npz' % c for c in pd], local_dir='/data/g_pd', max_workers=16)
         for c in pd:
             shutil.copy(os.path.join(d3, 'face_v1_headframe_s1', c + '.npz'), os.path.join(out, c + '.npz')); heads[c] = dict(source='pddca', split=pi[c]['split'])
+    if os.environ.get('GAME_AIRFIX'):                                 # plain air not joined to the nose / sinuses / throat -> unknown (clean_air)
+        for c in heads:
+            q = os.path.join(out, c + '.npz'); np.savez_compressed(q, labels=clean_air(np.load(q)['labels'], fi['ids']))
     if os.environ.get('GAME_MIRROR'):                                 # mirrored copies of the training heads only (never of val / test heads)
         for c in [c for c, v in heads.items() if v['split'] == 'train']:
             L = np.load(os.path.join(out, c + '.npz'))['labels']
