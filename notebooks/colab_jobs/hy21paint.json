@@ -1,0 +1,3 @@
+{"note": "repair-anyface texture test: Hunyuan3D-Paint 2.1 on the elf mesh, front photo reference, 6x512 and 9x768 (needs L4 or larger)",
+ "job": "hy21paint_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
+ "env": {"TAG": "try1", "RUNS": "6x512,9x768"}}
