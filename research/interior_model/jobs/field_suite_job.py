@@ -9,7 +9,7 @@ tagging, shell loss, masked partial faces). Stages, each as parallel processes o
      NL N longer (NL_STEPS, scored at NL_CKPTS); NHL NH longer (NHL_STEPS); NST NS with the shell loss weighted by t; NP N + masked-face heads
 Test heads are full faces only (HaN-Seg and PDDCA test splits). nvidia-smi and free memory are logged every GPU_LOG s.
 Uploads <repo>/field_exp/<SUITE>/... after each stage.
-env: COMMIT, SUITE, FIELDS, CLASSES (game: Stage 1 compartments, FIELDS names the folder), TOK, HAIR (prep variants), ARCH, WARMUP, AE_STEPS, STEPS, SHAPE, SEEDS (e.g. 0,1), ARMS (comma: A0,N,NS,NSP), SHARDS, TEST_LIMIT, LIMIT_HEADS, REUSE (earlier suite: flows only), MAXPAR (processes at once), AE_FROM (gated soft autoencoder to use).
+env: COMMIT, SUITE, FIELDS, CLASSES (game: Stage 1 compartments, FIELDS names the folder), TOK, HAIR (prep variants), ARCH, WARMUP, AE_STEPS, STEPS, SHAPE, SEEDS (e.g. 0,1), ARMS (comma: A0,N,NS,NSP), SHARDS, TEST_LIMIT, LIMIT_HEADS, REUSE (earlier suite: flows only), MAXPAR (processes at once), AE_FROM (gated soft autoencoder to use), FLOW_FROM (generator to fine-tune; needs AE_FROM of the same run), LR.
 args: <repo>"""
 import os, sys, time, json, subprocess, threading, urllib.request
 from huggingface_hub import HfApi, snapshot_download
@@ -88,6 +88,8 @@ if AE_FROM:
     open(os.path.join(out, 'ae_soft', 'source.txt'), 'w').write(AE_FROM); log('autoencoder from', AE_FROM)
     kinds_train = [k for k in kinds if k != 'soft']
 else: kinds_train = kinds
+if os.environ.get('FLOW_FROM'):                                                          # repo path of a generator trained on the same autoencoder: fine-tune it (field_flow FLOW_INIT)
+    os.environ['FLOW_INIT'] = __import__('huggingface_hub').hf_hub_download(repo, os.environ['FLOW_FROM'], repo_type='dataset', local_dir='/data/flowfrom'); log('generator from', os.environ['FLOW_FROM'])
 # 1. autoencoders
 STAGE[0] = 'autoencoder'
 if not REUSE and kinds_train: r = parallel([('ae_' + k, py + ['field_exp.py', fields, AE_STEPS, k, os.path.join(out, 'ae_' + k)], {}) for k in kinds_train])

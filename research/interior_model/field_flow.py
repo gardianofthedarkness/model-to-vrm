@@ -32,6 +32,8 @@ for s, cs in sp.items():
         occ = np.zeros(e.G, bool); occ[tuple(e.idx.T)] = True; e.shell = ~ndi.minimum_filter(occ, size=3, mode='constant', cval=0)[tuple(e.idx.T)]; e.raw = e.code[(slice(None),) + tuple(e.idx.T)].T.copy()
         data[c] = e
 X = np.concatenate([data[c].raw for c in sp['train']]); mu, sd = X.mean(0), X.std(0)
+INIT = torch.load(os.environ['FLOW_INIT'], map_location=dev, weights_only=False) if os.environ.get('FLOW_INIT') else None   # fine-tune: start from an earlier generator (same autoencoder) in its latent scaling
+if INIT is not None: mu, sd = np.asarray(INIT['mu'], np.float32), np.asarray(INIT['sd'], np.float32)
 for e in data.values(): e.z = ((e.raw - mu) / sd).astype(np.float32)
 log({s: len(v) for s, v in sp.items()}, 'shape weight', SHAPE, 'seed', SEED, 'autoencoder', ck['kind'])
 heads = {}
@@ -39,9 +41,12 @@ def head(c):
     c = c.split('~')[0]                                                                # a hair variant shares its head's interior
     if c not in heads: heads[c] = cached_head(root, c, idx.get('eye_id'))
     return heads[c]
-net = Flow(66 - 1, C, NC, 384, 8).to(dev); ema = Flow(66 - 1, C, NC, 384, 8).to(dev); ema.load_state_dict(net.state_dict()); ema.eval()
+net = Flow(66 - 1, C, NC, 384, 8).to(dev); ema = Flow(66 - 1, C, NC, 384, 8).to(dev)
+if INIT is not None: net.load_state_dict(INIT['state_dict']); log('generator initialised from', os.environ['FLOW_INIT'])
+ema.load_state_dict(net.state_dict()); ema.eval()
 for p in ema.parameters(): p.requires_grad_(False)
-opt = torch.optim.AdamW(net.parameters(), 3e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-4, total_steps=STEPS, pct_start=max(0.05, 2.5 / STEPS))
+LR = float(os.environ.get('LR', '3e-4'))
+opt = torch.optim.AdamW(net.parameters(), LR, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=STEPS, pct_start=max(0.05, 2.5 / STEPS))
 T = lambda a, dt=torch.float32: torch.tensor(np.asarray(a), device=dev, dtype=dt)
 CLS = T(np.ones((1, NC), np.float32))
 def cond(e):
