@@ -19,6 +19,10 @@ Real scans stay in private repos; nothing here is per-person beyond counts.
 ### HaN-Seg (private copy hanseg-ct-mr)
 - **Has:** 42 radiotherapy head-and-neck CTs, each with a T1 MRI of the same person. Faces intact. Named compartments and
   the continuous CT field in the head frame. Our MR-to-CT registration (mri_game_job stage1) succeeds on all 42.
+- **Tongue fixed 2026-11-28:** the experts' oral-cavity outline (radiotherapy convention: contains the tongue) had been
+  painted over TotalSegmentator's tongue, so all 42 heads had 0-4 ml of tongue (marked other soft tissue). Expert-only
+  outlines now paint over plain tissue only; tongue is now 29-73 ml (median 44), and about 88 ml of skull that carotid,
+  lip and cochlea outlines had covered came back. MARROW-1.0 was trained on the old labels (hanseg-ct-mr revision 2e15e43f).
 - **Lacks:** the top of the head is cut by the MRI field of view in 17 of 42 (ixi_norm_job reference). Dental metal streaks
   in some CTs (marked unknown). Licence forbids derivatives being shared as data, so private only.
 
@@ -103,7 +107,7 @@ known truth. Numbers in private `pddca-ct/marrow1_eval/eval.json`.
 - Control reproduces the card within about 0.02 on 11 of 13 compartments, so the protocol matches.
 - *Tongue and teeth on control: the HaN-Seg test heads have almost no tongue in their truth (0-1 ml, against ~40 ml in
   TotalSegmentator heads), and one or two heads have no or few teeth; plain means over all heads count those as 0. The
-  card's figures evidently left such heads out. **HaN-Seg's near-empty tongue truth is itself a labelling gap** worth fixing.
+  card's figures evidently left such heads out. **HaN-Seg's near-empty tongue truth was a labelling bug**, fixed the same day (see HaN-Seg above).
 - PDDCA drops most on the mandible (0.56, predicted 1.7x too large), airway, chewing muscles and fat. Radiotherapy
   patients lie with the neck extended (head tilted back) and the scans reach the shoulders; MARROW-1.0 trained on few
   such poses. Brain, eyes, skull and tongue hold up. PDDCA's own train / val / test splits score alike.
