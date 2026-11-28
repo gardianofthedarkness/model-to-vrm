@@ -1,1 +1,1 @@
-{"note": "MARROW-1.0 test on unseen PDDCA: control = release 15 test heads (must match card), then all 48 PDDCA heads. seed 0, 16 steps", "job": "marrow_eval_job.py", "repo_suffix": "pddca-ct", "commit": "434f39ae4c843cf9597c0299b9d131ad2d976380", "env": {}}
+{"note": "nothing queued (last: MARROW-1.0 test on PDDCA, done 2026-11-28)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}

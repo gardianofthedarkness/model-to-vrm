@@ -80,3 +80,31 @@ Facts from the dataset paper (arXiv 2502.17609, Med Phys 2025) and our own check
 
 ## Full-face count
 CT with named compartments today: 103 (HaN-Seg 42 + TotalSegmentator 61). With PDDCA labelled: 151.
+
+## MARROW-1.0-head on unseen PDDCA (2026-11-28)
+`marrow_eval_job.py`: the public release unchanged, each head's own shell, seed 0, 16 steps, argmax, Dice on voxels with
+known truth. Numbers in private `pddca-ct/marrow1_eval/eval.json`.
+
+| compartment | card | control (release's 15) | PDDCA 48 | PDDCA vol ratio |
+|---|---|---|---|---|
+| brain | 0.95 | 0.94 | 0.92 | 0.99 |
+| eyes | 0.81 | 0.82 | 0.78 | 0.92 |
+| chew L / R | 0.77 / 0.76 | 0.76 / 0.74 | 0.65 / 0.68 | 1.2 / 1.3 |
+| skull | 0.76 | 0.76 | 0.70 | 1.05 |
+| mandible | 0.76 | 0.75 | 0.56 | 1.66 |
+| tongue | 0.74 | 0.41* | 0.74 | 1.06 |
+| other_soft | 0.68 | 0.67 | 0.58 | 0.90 |
+| spine | 0.62 | 0.61 | 0.58 | 1.41 |
+| fat_layer | 0.59 | 0.58 | 0.47 | 0.83 |
+| airway | 0.59 | 0.64 | 0.38 | 0.62 |
+| teeth | 0.54 | 0.40* | 0.31 | 1.49 |
+| other_bone | 0.13 | 0.15 | 0.08 | 0.79 |
+
+- Control reproduces the card within about 0.02 on 11 of 13 compartments, so the protocol matches.
+- *Tongue and teeth on control: the HaN-Seg test heads have almost no tongue in their truth (0-1 ml, against ~40 ml in
+  TotalSegmentator heads), and one or two heads have no or few teeth; plain means over all heads count those as 0. The
+  card's figures evidently left such heads out. **HaN-Seg's near-empty tongue truth is itself a labelling gap** worth fixing.
+- PDDCA drops most on the mandible (0.56, predicted 1.7x too large), airway, chewing muscles and fat. Radiotherapy
+  patients lie with the neck extended (head tilted back) and the scans reach the shoulders; MARROW-1.0 trained on few
+  such poses. Brain, eyes, skull and tongue hold up. PDDCA's own train / val / test splits score alike.
+- Worst skull heads have the top of the skull cut (unknown truth there).
