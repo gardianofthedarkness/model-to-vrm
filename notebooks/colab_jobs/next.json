@@ -1,6 +1,30 @@
-{"note": "MARROW-S1.1 FULL: fixed HaN-Seg tongue + PDDCA train + mirrored train heads (230); new VAE 12k, gate, prep 2 hair variants, generators NH 25k and NHL 50k; ~2.5 h on A100",
- "job": "field_suite_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
- "env": {"SUITE": "marrow_s1_1_t16", "FIELDS": "game_v1", "CLASSES": "game", "TOK": "16", "ARCH": "tvae", "WARMUP": "1", "HAIR": "2",
-         "GAME_PDDCA": "gardianofthedarkness/pddca-ct", "GAME_MIRROR": "1", "TRAIN_SOURCES": "ts,hanseg,pddca", "TEST_SOURCES": "ts,hanseg,pddca",
-         "ARMS": "NH,NHL", "SEEDS": "0", "AE_STEPS": "12000", "STEPS": "25000", "NHL_STEPS": "50000", "SHARDS": "8", "GATE_HEADS": "4", "MAXPAR": "2",
-         "GPU_LOG": "300", "HEARTBEAT": "600"}}
+{
+ "note": "MARROW-S1.1 FULL (restart): autoencoder from the first attempt (gate passed: tongue 0.93), 8 preparation processes at once, generators NH 25k and NHL 50k",
+ "job": "field_suite_job.py",
+ "repo_suffix": "hanseg-ct-mr",
+ "commit": "main",
+ "env": {
+  "SUITE": "marrow_s1_1_t16",
+  "FIELDS": "game_v1",
+  "CLASSES": "game",
+  "TOK": "16",
+  "ARCH": "tvae",
+  "WARMUP": "1",
+  "HAIR": "2",
+  "GAME_PDDCA": "gardianofthedarkness/pddca-ct",
+  "GAME_MIRROR": "1",
+  "TRAIN_SOURCES": "ts,hanseg,pddca",
+  "TEST_SOURCES": "ts,hanseg,pddca",
+  "ARMS": "NH,NHL",
+  "SEEDS": "0",
+  "AE_STEPS": "12000",
+  "STEPS": "25000",
+  "NHL_STEPS": "50000",
+  "SHARDS": "8",
+  "GATE_HEADS": "4",
+  "MAXPAR": "8",
+  "GPU_LOG": "300",
+  "HEARTBEAT": "600",
+  "AE_FROM": "field_exp/marrow_s1_1_t16/ae_soft/ae_soft.pt"
+ }
+}
