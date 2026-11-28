@@ -14,6 +14,8 @@ Where an expert outline has a TotalSegmentator equivalent (mandible, eyes = ante
 parotid and submandibular glands) the expert outline replaces TotalSegmentator's inside HaN-Seg (agreement check:
 parotid 0.59, optic nerve 0.55 Dice). labels_v1 spinal cord, carotids, thyroid, oesophagus map to the expert classes
 of the same organ. Painting order: brightness classes, TotalSegmentator, then expert (or labels_v1) structures.
+Expert-only outlines paint only over plain tissue, general-model classes and each other (2026-11-28: the oral cavity
+outline had erased the tongue); per head, expert_only_held counts the voxels each one left to the class already there.
 Per head: which classes are known (unknown ones are ignored by the loss), the labeller (expert / totalsegmentator),
 native voxel size. Skull-scan heads are kept only if every TotalSegmentator face class found in all 42 HaN-Seg heads
 is also found in them (drops speck skulls and heads cut above or through the face).
@@ -99,15 +101,23 @@ def one_hanseg(arg):
             L[old & ~m] = Lb[old & ~m]
             keep_lens = np.isin(L, [ids.get('eye_lens_left', -1), ids.get('eye_lens_right', -1)])
             L[m & ~keep_lens] = ids[n]
+        # expert-only outlines paint over plain tissue, the general model's classes and each other, never over a named
+        # head-task structure or an expert-equivalent outline (fix 2026-11-28: 'Cavity_Oral', the radiotherapy oral
+        # cavity, contains the tongue and had replaced TotalSegmentator's tongue in all 42 heads)
+        paintable = np.zeros(256, bool); paintable[[0, 1, 2, 3, 4, 5]] = True   # 0 inside the body = no brightness class; paintable[[ids[n] for n in V1_NEW + EXPERT_ONLY]] = True
+        held = {}
         for n in EXPERT_ONLY:
             m = ex(n)
-            if m is not None and m.any(): L[m & B] = ids[n]; known.append(ids[n])
+            if m is not None and m.any():
+                m &= B; ok = paintable[L]; L[m & ok] = ids[n]; known.append(ids[n])
+                h = m & ~ok
+                if h.any(): iv = {v: k for k, v in ids.items()}; held[n] = {iv.get(int(k), BASIC.get(int(k), str(int(k)))): int(v) for k, v in zip(*np.unique(L[h], return_counts=True))}   # voxels kept by the class already there
         D = np.array(ct.GetDirection()).reshape(3, 3) * np.array(ct.GetSpacing()); org = np.array(ct.TransformIndexToPhysicalPoint([int(v) for v in g0]))
         aff = np.eye(4); aff[:3, :3] = D; aff[:3, 3] = org                                     # index (in this crop) -> mm, ITK LPS
         np.savez_compressed(os.path.join(out_dir, case + '.npz'), labels=L, affine=aff)
         cnt = np.bincount(L.ravel(), minlength=256)
         return case, dict(source='hanseg', labeller='expert+totalsegmentator', native_mm=[round(float(s), 3) for s in ct.GetSpacing()], shape=list(L.shape), offset_in_scan=g0.tolist(), frame='LPS',
-                          known=sorted(set(int(k) for k in known)), present=[int(k) for k in np.flatnonzero(cnt)], body_voxels=int(B.sum()))
+                          known=sorted(set(int(k) for k in known)), present=[int(k) for k in np.flatnonzero(cnt)], body_voxels=int(B.sum()), expert_only_held=held)
     except Exception as e: return case, 'failed: %s %s' % (type(e).__name__, str(e)[:200])
 
 def one_ts(arg):

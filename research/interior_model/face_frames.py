@@ -8,7 +8,7 @@ Head frame (per head, from its labels, no fixed numbers):
 The window is the union, over all heads, of the body's extent in that frame (read on a subsample), rounded up to the
 coarsest token size tested. Labels are resampled to 1 mm in the frame (nearest), outside the scan = unknown (255).
 Output per head: uint8 labels in the frame, the frame (origin, axes in the scan's mm), source and split.
-args: <data dir> [--upload]"""
+args: <data dir> [--upload] [--keep-window]"""
 import os, sys, json, glob, numpy as np
 from scipy.ndimage import map_coordinates
 COARSEST_TOKEN_MM = 12          # the largest token size compared in milestone 15 (fixed-grid baseline, design v7)
@@ -52,6 +52,11 @@ if __name__ == '__main__':
         q = to_frame(ii @ aff[:3, :3].T + aff[:3, 3], *f); ext.append((q.min(0), q.max(0)))
     lo = np.min([e[0] for e in ext], 0); hi = np.max([e[1] for e in ext], 0)
     lo = np.floor(lo / COARSEST_TOKEN_MM) * COARSEST_TOKEN_MM; hi = np.ceil(hi / COARSEST_TOKEN_MM) * COARSEST_TOKEN_MM
+    if '--keep-window' in sys.argv:                  # relabelling only: stay on the published window (models and other sets use it)
+        from huggingface_hub import hf_hub_download
+        old = json.load(open(hf_hub_download(REPOS['ts'], 'face_v1_headframe/index.json', repo_type='dataset', token=tok)))
+        print('computed window', lo.tolist(), hi.tolist(), '-> kept', old['window_lo_mm'], old['window_hi_mm'])
+        lo, hi = np.array(old['window_lo_mm'], float), np.array(old['window_hi_mm'], float)
     shape = (hi - lo).astype(int); print('window mm', lo.tolist(), hi.tolist(), 'shape', shape.tolist())
     print('per-head extent quantiles (mm): lo', np.percentile([e[0] for e in ext], [0, 50, 100], 0).round().tolist(), 'hi', np.percentile([e[1] for e in ext], [0, 50, 100], 0).round().tolist())
     out = os.path.join(root, 'face_v1_headframe'); os.makedirs(out, exist_ok=True)
