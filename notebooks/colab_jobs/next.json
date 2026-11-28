@@ -1,1 +1,6 @@
-{"note": "nothing queued (last: MARROW-1.0 test on PDDCA, done 2026-11-28)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "MARROW-S1.1 SMOKE: fixed HaN-Seg + PDDCA + mirrored train heads, 2 heads per source/split, tiny steps",
+ "job": "field_suite_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
+ "env": {"SUITE": "marrow_s1_1_smoke", "FIELDS": "game_v1", "CLASSES": "game", "TOK": "16", "ARCH": "tvae", "WARMUP": "1", "HAIR": "2",
+         "GAME_PDDCA": "gardianofthedarkness/pddca-ct", "GAME_MIRROR": "1", "TRAIN_SOURCES": "ts,hanseg,pddca", "TEST_SOURCES": "ts,hanseg,pddca",
+         "ARMS": "NH,NHL", "SEEDS": "0", "AE_STEPS": "200", "STEPS": "300", "NHL_STEPS": "400", "SHARDS": "4", "GATE_HEADS": "2", "MAXPAR": "2",
+         "LIMIT_HEADS": "2", "GPU_LOG": "60", "HEARTBEAT": "300"}}

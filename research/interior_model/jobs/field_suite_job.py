@@ -6,7 +6,7 @@ tagging, shell loss, masked partial faces). Stages, each as parallel processes o
   1. autoencoders: hard (old labels) and soft (continuous field), trained on full-face heads (HaN-Seg + PDDCA train)
   2. preparation: codes and shell tokens for every head with each autoencoder (SHARDS processes per kind)
   3. flows (ARMS): A0 hard; N soft; NS soft + shell loss; NSP soft + shell loss + SynthRAD's masked-face heads;
-     NL N longer (NL_STEPS, scored at NL_CKPTS); NST NS with the shell loss weighted by t; NP N + masked-face heads
+     NL N longer (NL_STEPS, scored at NL_CKPTS); NHL NH longer (NHL_STEPS); NST NS with the shell loss weighted by t; NP N + masked-face heads
 Test heads are full faces only (HaN-Seg and PDDCA test splits). nvidia-smi and free memory are logged every GPU_LOG s.
 Uploads <repo>/field_exp/<SUITE>/... after each stage.
 env: COMMIT, SUITE, FIELDS, CLASSES (game: Stage 1 compartments, FIELDS names the folder), TOK, HAIR (prep variants), ARCH, WARMUP, AE_STEPS, STEPS, SHAPE, SEEDS (e.g. 0,1), ARMS (comma: A0,N,NS,NSP), SHARDS, TEST_LIMIT, LIMIT_HEADS, REUSE (earlier suite: flows only), MAXPAR (processes at once), AE_FROM (gated soft autoencoder to use).
@@ -104,6 +104,7 @@ STAGE[0] = 'generator'
 # 3. flows
 arm_env = dict(A0=('hard', '0', 'hanseg,pddca', {}), N=('soft', '0', os.environ.get('TRAIN_SOURCES', 'hanseg,pddca'), {}), NS=('soft', SHAPE, 'hanseg,pddca', {}), NSP=('soft', SHAPE, 'hanseg,pddca,synthrad', {}),
                NH=('soft', '0', os.environ.get('TRAIN_SOURCES', 'hanseg,pddca'), {'TRAIN_HAIR': '1'}),   # with hair / cloth variants (prep HAIR)
+               NHL=('soft', '0', os.environ.get('TRAIN_SOURCES', 'hanseg,pddca'), {'TRAIN_HAIR': '1', 'STEPS': os.environ.get('NHL_STEPS', '50000')}),   # NH trained longer, its own schedule
                NL=('soft', '0', 'hanseg,pddca', {'STEPS': os.environ.get('NL_STEPS', '30000'), 'CKPTS': os.environ.get('NL_CKPTS', '10000,20000')}),   # N trained longer, scored at checkpoints
                NST=('soft', SHAPE, 'hanseg,pddca', {'SHAPE_T': 'linear', 'SHAPE_REF': 'decoded'}),           # shell loss weighted by t, against the decoded true codes
                NP=('soft', '0', 'hanseg,pddca,synthrad', {}))                                                  # N + masked partial faces
