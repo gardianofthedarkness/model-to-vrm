@@ -1,3 +1,10 @@
-{"note": "TIMING TEST abdominal_muscles + breasts: 16 scans, 2 at once, to measure speed and memory before a full run (run 1 at 4 at once ran out of GPU memory, ~125 s per scan)",
- "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "abdominal_muscles,breasts", "SHARD": "0/1", "LIMIT": "16", "RES": "3", "PAR": "2", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "16"}}
+{
+ "note": "M1 smoke (plan v8 14.18): MuscleMap v1.4 whole-body model on 20 TotalSegmentator CT scans with thighs and legs (user go 2026-11-29)",
+ "job": "musclemap_job.py",
+ "repo_suffix": "totalsegmentator-ct-v201",
+ "commit": "main",
+ "env": {
+  "CASES": "s1104,s0468,s1103,s0287,s0774,s0783,s0361,s1251,s0937,s0831,s0000,s0183,s0401,s0513,s0633,s0772,s0904,s1016,s1125,s1238",
+  "OUT": "musclemap_smoke"
+ }
+}
