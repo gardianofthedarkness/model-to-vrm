@@ -13,7 +13,7 @@ This file holds steps 1-2 now; 3-4 are added once the smoke run shows the task o
 import numpy as np
 from scipy import ndimage as ndi
 
-MULTI = ('thyroid_gland', 'colon', 'small_bowel', 'duodenum', 'costal_cartilages', 'pulmonary_vein', 'portal_vein_and_splenic_vein', 'kidney_cyst', 'lung_')
+MULTI = ('tarsal', 'metatarsal', 'phalanges', 'carpal', 'metacarpal', 'thyroid_gland', 'colon', 'small_bowel', 'duodenum', 'costal_cartilages', 'pulmonary_vein', 'portal_vein_and_splenic_vein', 'kidney_cyst', 'lung_')
 ORGANS = ('liver', 'spleen', 'kidney_left', 'kidney_right', 'pancreas', 'gallbladder', 'stomach', 'heart', 'urinary_bladder', 'prostate', 'thyroid_gland', 'brain', 'esophagus', 'trachea', 'adrenal')
 DENSE, LEAN = 5, 3
 
@@ -44,3 +44,66 @@ def anchor_rules(L, ids):
     sk = L == ids['skull']
     if sk.any() and not (L == ids['vertebrae_C1']).any(): L[sk] = DENSE; notes['skull_without_C1'] = int(sk.sum())
     return L, notes
+
+# ---- steps 3-4: merge with the GPU job's outputs (ts_tasks_v1) -------------------------------------------------------
+MUSCLE = 6                                             # skeletal muscle with no named group (tissue_types)
+APP = ['patella', 'tibia', 'fibula', 'tarsal', 'metatarsal', 'phalanges_feet', 'ulna', 'radius', 'carpal', 'metacarpal', 'phalanges_hand']
+TSM = ['quadriceps_femoris_left', 'quadriceps_femoris_right', 'thigh_medial_compartment_left', 'thigh_medial_compartment_right',
+       'thigh_posterior_compartment_left', 'thigh_posterior_compartment_right', 'sartorius_left', 'sartorius_right', 'deltoid',
+       'supraspinatus', 'infraspinatus', 'subscapularis', 'coracobrachial', 'trapezius', 'pectoralis_minor', 'serratus_anterior',
+       'teres_major', 'triceps_brachii']
+
+def ids_v2(ids):
+    """labels_v1 ids kept; 6 = unnamed skeletal muscle; limb bones and the thigh/shoulder muscles get one id per side"""
+    v = dict(ids); k = 130
+    for n in APP: v[n + '_left'], v[n + '_right'] = k, k + 1; k += 2
+    k = 160
+    for n in TSM:
+        if n.endswith(('_left', '_right')): v[n] = k; k += 1
+        else: v[n + '_left'], v[n + '_right'] = k, k + 1; k += 2
+    assert k < 255
+    return v
+
+def side_of(L, ids):
+    """per scan, from its own paired structures: the x direction that points to the patient's left, and the midline x"""
+    d = []
+    for n in ('hip', 'femur', 'humerus', 'kidney', 'scapula', 'clavicula', 'lung_upper_lobe', 'autochthon', 'iliopsoas', 'gluteus_maximus'):
+        l, r = L == ids.get(n + '_left', -1), L == ids.get(n + '_right', -1)
+        if l.sum() > 100 and r.sum() > 100: d.append(np.argwhere(l)[:, 0].mean() - np.argwhere(r)[:, 0].mean())
+    sign = np.sign(np.median(d)) if d else None
+    sp = np.isin(L, [v for k, v in ids.items() if k.startswith('vertebrae') or k == 'sacrum'])
+    mid = np.argwhere(sp)[:, 0].mean() if sp.sum() > 100 else np.argwhere((L > 0) & (L != 255))[:, 0].mean()
+    return sign, mid
+
+def merge(L, body, fov, tissue, app, tsm, ids):
+    """labels_v1 + task outputs -> labels_v2 (before fragment / anchor clean-up); returns labels and notes"""
+    v2 = ids_v2(ids); out = L.copy(); notes = {}; struct = (L >= 10) & (L != 255)
+    B = body > 0
+    table = (L > 0) & ~B & ~struct; out[table] = 0; notes['removed_outside_body_ml'] = round(float(table.sum()) * 3.375e-3, 1)
+    hole = B & (L == 0)                                # inside the body but 0 in labels_v1: take the nearest labelled voxel's class
+    if hole.any():
+        _, idx = ndi.distance_transform_edt(L == 0, return_indices=True); out[hole] = L[tuple(i[hole] for i in idx)]
+        notes['filled_inside_body_ml'] = round(float(hole.sum()) * 3.375e-3, 1)
+    free = (out > 0) & (out < 10)                       # body voxels with no named structure
+    fatHU = free & np.isin(out, [1, 2])
+    out[free & (tissue == 1)] = 1; out[free & (tissue == 2)] = 2; out[free & (tissue == 3)] = MUSCLE
+    out[fatHU & (tissue == 0)] = 2                     # fat by brightness that TotalSegmentator does not call subcutaneous
+    sign, mid = side_of(L, ids); notes['left_is_high_x'] = None if sign is None else bool(sign > 0)
+    X = np.arange(L.shape[0])[:, None, None]
+    left = (X > mid) if sign is not None and sign > 0 else (X < mid)
+    free = (out > 0) & (out < 10)
+    for k, n in enumerate(APP, 1):
+        m = free & (app == k); out[m & left] = v2[n + '_left']; out[m & ~left] = v2[n + '_right']
+    free = (out > 0) & (out < 10)
+    for k, n in enumerate(TSM, 1):
+        m = free & (tsm == k)
+        if n.endswith(('_left', '_right')): out[m] = v2[n]
+        else: out[m & left] = v2[n + '_left']; out[m & ~left] = v2[n + '_right']
+    out[~fov] = 255; notes['unknown_ml'] = round(float((~fov).sum()) * 3.375e-3, 1)
+    return out, notes, v2
+
+def rectify(L, body, fov, tissue, app, tsm, ids):
+    out, notes, v2 = merge(L, body, fov, tissue, app, tsm, ids)
+    out, moved = clean_fragments(out, v2); out, an = anchor_rules(out, v2)
+    notes['fragments_moved_ml'] = round(sum(moved.values()) * 3.375e-3, 1); notes.update(an)
+    return out, notes, v2
