@@ -1,3 +1,3 @@
-{"note": "E1 judge (plan v8 14.19): CT brightness inside trunk-muscle labels from 3 mm vs 1.5 mm input, plus labels_v2, on the 15 scans that have both (muscle = -29..150 HU, the Alberta body-composition range)",
- "job": "label_hu_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"OUT": "e1_hu", "LABELS": "labels_v2,ts_tasks_v1/abdominal_muscles,ts_tasks_native/abdominal_muscles"}}
+{"note": "E7 (plan v8 14.19): tissue_types + thigh_shoulder_muscles from the CT's own 1.5 mm instead of the 3 mm pre-shrink used for labels_v2 (both models work at 1.5 mm), same 16 scans as E1, 4 at once",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "tissue_types,thigh_shoulder_muscles", "SHARD": "0/1", "LIMIT": "16", "RES": "native", "PAR": "4", "OUT": "ts_tasks_native", "UPLOAD_EVERY": "16"}}
