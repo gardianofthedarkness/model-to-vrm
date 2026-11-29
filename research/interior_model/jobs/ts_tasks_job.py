@@ -33,11 +33,12 @@ G = {}
 def _init(cfg):
     G.update(cfg); G['Z'] = zipfile.ZipFile(cfg['zp'])
 
-def one(c):
+def one(arg):
+    c, TASKS = arg
     import nibabel as nib
     from scipy.ndimage import zoom
     from totalsegmentator.python_api import totalsegmentator
-    Z, pre, snap, out, TASKS, RES = G['Z'], G['pre'], G['snap'], G['out'], G['TASKS'], G['RES']
+    Z, pre, snap, out, RES = G['Z'], G['pre'], G['snap'], G['out'], G['RES']
     st = {}
     try:
         m = json.load(open(os.path.join(snap, 'codes_v1', c + '.json'))); lo = np.array(m['crop_lo']); hi = lo + np.array(m['crop_shape'])
@@ -63,6 +64,25 @@ def one(c):
     except Exception as e: st['error'] = '%s %s' % (type(e).__name__, str(e)[:200])
     return c, st
 
+def warm_weights(tasks):
+    """download each task's model once, serially, before the workers start: 6 workers fetching the same weights at the
+    same moment left a truncated checkpoint (2026-11-29). A task whose model fails to load gets its weights removed and
+    fetched again."""
+    import shutil, nibabel as nib
+    from totalsegmentator.python_api import totalsegmentator
+    os.makedirs('tmp', exist_ok=True); v = np.full((64, 64, 64), -1000, np.float32); v[16:48, 16:48, 16:48] = 40
+    p = 'tmp/_warm.nii.gz'; nib.save(nib.Nifti1Image(v, np.diag([3.0, 3.0, 3.0, 1.0])), p)
+    home = os.path.join(os.path.expanduser('~'), '.totalsegmentator', 'nnunet', 'results')
+    for rnd in range(3):                              # every task must load in the same round, or the cache is cleared and all refetched
+        bad = []
+        for t in tasks:
+            try: totalsegmentator(p, None, task=t, ml=True, quiet=True, device='gpu')
+            except Exception as e: bad.append('%s (%s)' % (t, type(e).__name__))
+        if not bad: log('weights ready for', tasks); return
+        log('weights failed to load:', bad, '- clearing the model cache and fetching again')
+        shutil.rmtree(home, ignore_errors=True)
+    raise SystemExit('model weights still fail to load after 3 rounds')
+
 if __name__ == '__main__':
     try: import totalsegmentator  # noqa: F401  (Colab: not preinstalled; HF Jobs: from the script header)
     except ImportError: subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'TotalSegmentator'], check=True)
@@ -84,9 +104,12 @@ if __name__ == '__main__':
     else:
         si, sn = map(int, os.environ.get('SHARD', '0/1').split('/')); cases = sorted(c for c in pre if adult(c))[si::sn]
         if os.environ.get('LIMIT'): cases = cases[:int(os.environ['LIMIT'])]
-    have = {f.rsplit('/', 1)[-1][:-4] for f in api.list_repo_files(repo, repo_type='dataset') if f.startswith('%s/%s/' % (OUT, TASKS[-1])) and f.endswith('.npz')}
-    todo = [c for c in cases if c not in have]; log(len(cases), 'scans,', len(cases) - len(todo), 'already done; res', RES, 'par', PAR)
-    snap = snapshot_download(repo, repo_type='dataset', allow_patterns=['codes_v1/%s.json' % c for c in todo])
+    files = api.list_repo_files(repo, repo_type='dataset')
+    have = {t: {f.rsplit('/', 1)[-1][:-4] for f in files if f.startswith('%s/%s/' % (OUT, t)) and f.endswith('.npz')} for t in TASKS}
+    todo = [(c, [t for t in TASKS if c not in have[t]]) for c in cases]; todo = [x for x in todo if x[1]]     # resume per task
+    log(len(cases), 'scans,', len(cases) - len(todo), 'complete already;', sum(len(x[1]) for x in todo), 'task runs to do; res', RES, 'par', PAR)
+    snap = snapshot_download(repo, repo_type='dataset', allow_patterns=['codes_v1/%s.json' % c for c, _ in todo])
+    warm_weights(TASKS)
     out = os.path.abspath(os.path.join('out', OUT)); os.makedirs('tmp', exist_ok=True)
     for t in TASKS + ['fov']: os.makedirs(os.path.join(out, t), exist_ok=True)
     for t in TASKS:
@@ -94,7 +117,7 @@ if __name__ == '__main__':
     tag = '%s_%d' % (os.environ.get('SHARD', 'cases').replace('/', '_of_'), int(time.time())); stats = {}; pending = []
     def push():
         json.dump(dict(tasks=TASKS, res=RES, stats=stats), open(os.path.join(out, 'stats_%s.json' % tag), 'w'), indent=1)
-        pats = ['stats_%s.json' % tag] + ['%s/%s.npz' % (t, c) for c in pending for t in TASKS + ['fov']] + ['%s/classes.json' % t for t in TASKS]
+        pats = ['stats_%s.json' % tag] + ['%s/%s.npz' % (t, c) for c in pending for t in TASKS + ['fov'] if os.path.exists(os.path.join(out, t, c + '.npz'))] + ['%s/classes.json' % t for t in TASKS]
         for attempt in range(6):
             try: api.upload_folder(folder_path=out, path_in_repo=OUT, repo_id=repo, repo_type='dataset', allow_patterns=pats, commit_message='ts tasks %d scans' % len(stats)); break
             except Exception as e: log('upload retry', attempt, type(e).__name__); time.sleep(120)
@@ -103,10 +126,10 @@ if __name__ == '__main__':
                 q = os.path.join(out, t, c + '.npz')
                 if os.path.exists(q): os.remove(q)
         pending.clear(); log('uploaded', len(stats), 'scans so far')
-    cfg = dict(zp=zp, pre=pre, snap=snap, out=out, TASKS=TASKS, RES=RES)
+    cfg = dict(zp=zp, pre=pre, snap=snap, out=out, RES=RES)
     from concurrent.futures import ProcessPoolExecutor, as_completed   # its workers are not daemonic, so TotalSegmentator may start its own
     with ProcessPoolExecutor(PAR, mp_context=mp.get_context('spawn'), initializer=_init, initargs=(cfg,), max_tasks_per_child=25) as pool:
-        futs = [pool.submit(one, c) for c in todo]
+        futs = [pool.submit(one, x) for x in todo]
         for k, f in enumerate(as_completed(futs)):
             c, st = f.result()
             stats[c] = st; pending.append(c)
