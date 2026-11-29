@@ -805,3 +805,18 @@ attention, as planned.
   pelvis-only scans, other regions must not drop).
 - B4: full run at the chosen size, cost table first.
 Breast (open `breasts` task) can join the B2 data before H1.
+
+**H0 done (2026-11-29): `label_tree.py`, `label_stats.py`, `jobs/label_hu_job.py`.** 173 labels. Links: TotalSegmentator's
+SNOMED map -> UBERON cross-references, then general name rules (plurals, "X and Y", trailing "structure", dropping leading
+words, narrow/related synonyms). Tree: tissue type first (UBERON is_a, walking through its 4,841 region-defined classes,
+`intersection_of part_of`), body region (part_of) only to order labels of one type; Wu-Palmer distance, average linkage
+(fewest labels left at the root: average 10, weighted 11, complete 12, single 24). Data (CT brightness histograms per
+label over all 1,226 scans, CPU Colab job, 13 min; contact areas between labels) only repairs: a term that is a body
+region (TotalSegmentator maps `hip` to the SNOMED code of the hip region), a label with no term, a label sharing no type
+with any other, a label left alone at the root; such a label takes the deepest tissue type shared by most of the contact
+area of its same-material neighbours (brightness apart by less than their two between-people spreads) and by at least two
+structures, left and right pooled. Findings: brightness alone cannot set material (contrast in vessels reaches the
+brightness of spongy bone, 315-575 against 465+ HU at the 90th percentile); the ontology alone mislinks and has region
+classes. Checks: all 173 placed, 45 of 45 left/right pairs siblings, 3 rare labels alone at the root (kidney cysts, left
+atrial appendage). Private repo `label_tree_v1/`, `label_hu_v1/`. Next: H1 autoencoder test.
+

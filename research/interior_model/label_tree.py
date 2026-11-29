@@ -10,11 +10,11 @@
    is_a sets first (what the tissue is), largest first; then part_of sets (where it is) that still fit. A set that
    crosses one already kept is dropped and recorded. No per-label decisions.
 Writes label_tree.json: nodes (term, name, children, leaves), the label -> leaf map, unmatched labels, dropped sets.
-args: <label_ids_v2.json> <ts_snomed.csv> <uberon-basic.obo> <out json> [label_stats.json]"""
+args: <label_ids_v2.json> <ts_snomed.csv> <uberon-basic.obo> <label_stats.json> <label_hu.json> <out json>"""
 import sys, json, csv, re, collections
 
-TISSUE = {'subcutaneous fat': 'subcutaneous adipose tissue', 'other fat': 'adipose tissue', 'other lean': 'soft tissue',
-          'gas': None, 'dense unlabelled': 'bone tissue', 'skeletal muscle (unnamed)': 'skeletal muscle organ',
+TISSUE = {'subcutaneous fat': 'subcutaneous adipose tissue', 'other fat': 'adipose tissue', 'other lean': 'connective tissue',
+          'gas': None, 'dense unlabelled': 'bone tissue', 'skeletal muscle (unnamed)': 'skeletal muscle organ, vertebrate',
           'outside': None, 'unknown (outside the scan or its field of view)': None}
 
 def parse_obo(path):
@@ -30,6 +30,7 @@ def parse_obo(path):
         elif k == 'is_obsolete' and v == 'true': cur['obsolete'] = True
         elif k == 'is_a': cur['isa'].append(v.split(' ')[0])
         elif k == 'relationship' and v.startswith('part_of '): cur['partof'].append(v.split(' ')[1])
+        elif k == 'intersection_of' and v.startswith('part_of '): cur['region_defined'] = True
         elif k == 'xref': cur['xref'].append(v.split(' ')[0])
         elif k == 'synonym': (cur['syn'] if ' EXACT' in v else cur['syn2']).append(v.split('"')[1])
     return {k: t for k, t in T.items() if k.startswith('UBERON:') and not t.get('obsolete')}
@@ -89,56 +90,176 @@ def map_labels(ids, classes, snomed_rows, T):
     return out, how, unmatched
 
 def ancestors(T, start, rels):
-    seen = set(); st = list(start)
+    """ancestors through rels. For tissue type (is_a only), classes UBERON defines as "X that is part of region R"
+    (intersection_of ... part_of) are region groupings, not types: walked through but not kept."""
+    seen = set(); out = set(); st = list(start)
     while st:
         k = st.pop()
         if k in seen or k not in T: continue
         seen.add(k); st += sum((T[k][r] for r in rels), [])
-    return seen
+        if not (rels == ('isa',) and T[k].get('region_defined') and k not in start): out.add(k)
+    return out
 
-def build(mapping, T):
-    labels = sorted(mapping)
-    anc = {r: {l: ancestors(T, mapping[l], r) for l in labels} for r in (('isa',), ('isa', 'partof'))}
-    kept, dropped = [], []
-    for rels in (('isa',), ('isa', 'partof')):
-        sets = collections.defaultdict(set)
-        for l in labels:
-            for a in anc[rels][l]: sets[a].add(l)
-        # most specific term per distinct set: the one with fewest ancestors of its own
-        best = {}
-        for a, s in sets.items():
-            key = frozenset(s); d = len(ancestors(T, [a], rels))
-            if len(key) >= 2 and (key not in best or d > best[key][1]): best[key] = (a, d)
-        for key, (a, _) in sorted(best.items(), key=lambda kv: (-len(kv[0]), kv[1][0])):
-            if any(key == k for k, _, _ in kept): continue
-            if all(key <= k or k <= key or not (key & k) for k, _, _ in kept): kept.append((key, a, rels[-1]))
-            else: dropped.append((T[a]['name'], len(key)))
-    nodes = sorted(kept, key=lambda x: -len(x[0]))
-    parent = {}
-    for i, (s, a, r) in enumerate(nodes):
-        sup = [j for j, (s2, _, _) in enumerate(nodes) if j != i and s < s2]
-        parent[i] = min(sup, key=lambda j: len(nodes[j][0])) if sup else None
-    return nodes, parent, dropped
+def wu_palmer(T, a_terms, b_terms, depth, anc):
+    """1 - 2 depth(LCA) / (depth a + depth b), best over the terms each label maps to (is_a and part_of)"""
+    best = 1.0
+    for a in a_terms:
+        for b in b_terms:
+            common = anc[a] & anc[b]
+            if not common: continue
+            d = max(depth[c] for c in common); da, db = depth[a], depth[b]
+            best = min(best, 1 - 2 * d / max(da + db, 1))
+    return best
+
+def term_depth(T, rels=('isa', 'partof')):
+    memo = {}
+    def d(k):
+        if k in memo: return memo[k]
+        memo[k] = 0; ps = sum((T[k][r] for r in rels), []); ps = [p for p in ps if p in T]
+        memo[k] = 1 + max((d(p) for p in ps), default=-1); return memo[k]
+    return d
+
+def lca_name(T, terms_list, anc, depth):
+    common = set.intersection(*[set().union(*[anc[t] for t in ts]) for ts in terms_list]) if terms_list else set()
+    if not common: return None, None
+    c = max(common, key=lambda k: (depth[k], k)); return c, T[c]['name']
+
+def build(labels, terms, hist, edges, spread, contact, T, untype=()):
+    """ontology tree over the labels; brightness repairs mislinked or missing terms. Returns (tree, repairs, noise)."""
+    import numpy as np
+    from scipy.cluster.hierarchy import linkage, to_tree
+    from scipy.spatial.distance import squareform
+    bw = float(edges[1] - edges[0]); n = len(labels)
+    P = np.array([np.asarray(hist[l], float) / max(1, np.sum(hist[l])) for l in labels]); Cm = np.cumsum(P, 1)
+    W = np.abs(Cm[:, None, :] - Cm[None, :, :]).sum(-1) * bw                     # brightness distance (earth mover's, HU)
+    sp = np.array([spread.get(l) if spread.get(l) is not None else np.nan for l in labels])
+    noise = float(np.nanmedian(sp)); sp = np.where(np.isnan(sp), noise, sp)       # unmeasured spread: the typical one
+    same = W <= sp[:, None] + sp[None, :]                                        # same material by data
+    touch = np.array([[contact[a].get(b, 0) > 0 for b in labels] for a in labels]); np.fill_diagonal(touch, False)
+    rels_all = ('isa', 'partof'); d_all = term_depth(T, rels_all); d_isa = term_depth(T, ('isa',))
+    allterms = set(t for ts in terms.values() for t in ts)
+    anc_all = {t: ancestors(T, [t], rels_all) for t in allterms}; anc_isa = {t: ancestors(T, [t], ('isa',)) for t in allterms}
+    def isa_lca_depth(ta, tb):
+        best = -1
+        for a in ta:
+            for b in tb:
+                for t in (a, b):
+                    if t not in anc_isa: anc_isa[t] = ancestors(T, [t], ('isa',))
+                c = anc_isa[a] & anc_isa[b]
+                if c: best = max(best, max(d_isa(k) for k in c))
+        return best
+    # repair: a label whose tissue type (is_a) disagrees with all the structures it touches and resembles in brightness,
+    # while those agree among themselves, takes their shared type; labels with no term do the same
+    tm = {i: list(terms.get(labels[i], [])) for i in range(n)}; repairs = {}
+    area = np.array([[contact[a].get(b, 0) for b in labels] for a in labels], float); np.fill_diagonal(area, 0)
+    REGION = 'UBERON:0000475'   # "organism subdivision": a body region of many tissues, never one labelled structure
+    for i in range(n):
+        for t in tm[i]:
+            if t not in anc_isa: anc_isa[t] = ancestors(T, [t], ('isa',))
+        if tm[i] and any(REGION in anc_isa[t] for t in tm[i]):
+            repairs[labels[i]] = dict(was=[T[t]['name'] for t in tm[i]], reason='term is a body region'); tm[i] = []
+    # a label that shares no tissue type with any other label below the common root is untyped: placed like a label with no term
+    for t in set(t for ts in tm.values() for t in ts):
+        if t not in anc_isa: anc_isa[t] = ancestors(T, [t], ('isa',))
+    Aisa = [set().union(*[anc_isa[t] for t in tm[i]]) if tm[i] else set() for i in range(n)]
+    common_all = set.intersection(*[a for a in Aisa if a]); root_d = max(d_isa(k) for k in common_all) if common_all else 0
+    for i in range(n):
+        if labels[i] in untype and tm[i]:
+            repairs[labels[i]] = dict(was=[T[t]['name'] for t in tm[i]], reason='left alone at the root of the ontology tree'); tm[i] = []
+        if not tm[i]: continue
+        best = max((max([d_isa(k) for k in Aisa[i] & Aisa[j]] or [-1]) for j in range(n) if Aisa[j] and base(labels[j])[0] != base(labels[i])[0]), default=-1)
+        if best <= root_d:
+            repairs[labels[i]] = dict(was=[T[t]['name'] for t in tm[i]], reason='shares no tissue type with any other label'); tm[i] = []
+    # placement is decided per structure kind (left and right pooled: one kind of structure, one type)
+    bases = sorted({base(l)[0] for l in labels}); bidx = {b: [i for i in range(n) if base(labels[i])[0] == b] for b in bases}
+    todo = [b for b in bases if all(not tm[i] for i in bidx[b])]
+    for _ in range(len(todo)):
+        changed = False
+        for bn in todo:
+            if tm[bidx[bn][0]]: continue
+            area_b = collections.Counter()
+            for i in bidx[bn]:
+                for j in range(n):
+                    if area[i, j] > 0 and same[i, j] and tm[j] and not labels[j].startswith('class:') and base(labels[j])[0] != bn:
+                        area_b[base(labels[j])[0]] += area[i, j]
+            if not area_b: continue
+            A = sum(area_b.values()); share = collections.Counter(); who = collections.defaultdict(set)
+            for nb, ar in area_b.items():
+                ts = tm[bidx[nb][0]]
+                for t in ts:
+                    if t not in anc_isa: anc_isa[t] = ancestors(T, [t], ('isa',))
+                for k in set().union(*[anc_isa[t] for t in ts]): share[k] += ar / A; who[k].add(nb)
+            # the tissue type shared by most of the same-material contact and by at least two different structures
+            maj = [k for k, v in share.items() if v > 0.5 and len(who[k]) >= 2]
+            if not maj: continue
+            c = max(maj, key=lambda k: (d_isa(k), k))
+            for i in bidx[bn]:
+                r = repairs.setdefault(labels[i], dict(was=[])); r.update(now=T[c]['name'], share=round(share[c], 2), by=[k for k, _ in area_b.most_common(5)])
+                tm[i] = [c]
+            changed = True
+            if c not in anc_all: anc_all[c] = ancestors(T, [c], rels_all)
+        if not changed: break
+    depth = {k: d_all(k) for k in set().union(*anc_all.values())}
+    # tissue type first (is_a), region (part_of) only to order labels of the same type: lexicographic, not a weighting
+    for t in set(t for ts in tm.values() for t in ts):
+        if t not in anc_isa: anc_isa[t] = ancestors(T, [t], ('isa',))
+    depth_isa = {k: d_isa(k) for k in set().union(*anc_isa.values())}
+    wp = lambda a, b, anc, dep: 0 if a == b else (wu_palmer(T, tm[a], tm[b], dep, anc) if tm[a] and tm[b] else 1.0)
+    Di = np.array([[wp(a, b, anc_isa, depth_isa) for b in range(n)] for a in range(n)])
+    Dr = np.array([[wp(a, b, anc_all, depth) for b in range(n)] for a in range(n)])
+    step = np.diff(np.unique(Di)).min() if len(np.unique(Di)) > 1 else 1.0
+    D = np.clip(Di, 0, None) + np.clip(Dr, 0, None) * step / 2                 # region never outweighs one step of type
+    np.fill_diagonal(D, 0)
+    root = to_tree(linkage(squareform(D, checks=False), 'average'))               # chosen by the fewest labels left at the root (average 10, weighted 11, complete 12, single 24)
+    med = lambda idx: round(float(np.average((edges[:-1] + edges[1:]) / 2, weights=P[idx].sum(0))))
+    def walk(nd):
+        if nd.is_leaf(): return dict(leaf=labels[nd.id], HU=med([nd.id]))
+        mem = nd.pre_order(); term, name = lca_name(T, [tm[k] for k in mem if tm[k]], anc_all, depth)
+        kids = []
+        for c in (walk(nd.left), walk(nd.right)):
+            kids += c['children'] if (c.get('term') is not None and c.get('term') == term) else [c]
+        return dict(term=term, name=name or 'unnamed group', HU=med(mem), children=kids)
+    return walk(root), repairs, noise
 
 if __name__ == '__main__':
-    idf, snf, obo, outf = sys.argv[1:5]; stats = sys.argv[5] if len(sys.argv) > 5 else None
+    """args: <label_ids_v2.json> <ts_snomed.csv> <uberon-basic.obo> <label_stats.json> <label_hu.json> <out json>"""
+    import numpy as np
+    idf, snf, obo, statf, huf, outf = sys.argv[1:7]
     J = json.load(open(idf)); ids, classes = J['ids'], J['classes']
     T = parse_obo(obo); rows = list(csv.DictReader(open(snf, encoding='utf-8')))
     mapping, how, unmatched = map_labels(ids, classes, rows, T)
-    nodes, parent, dropped = build(mapping, T)
-    def leaf_parent(l):
-        c = [i for i, (s, _, _) in enumerate(nodes) if l in s]
-        return min(c, key=lambda i: len(nodes[i][0])) if c else None
-    placed = {}
-    if stats:   # labels the ontology lacks hang under the tree node of the named structure they touch most (data, not a choice)
-        S = json.load(open(stats)); C = S['contact_mm2']
-        for l in unmatched:
-            row = [(C[ids[l]][ids[m]], m) for m in mapping if not m.startswith('class:') and m in ids and base(m)[0] != base(l)[0]]
-            if row and max(row)[0] > 0:
-                nb = max(row)[1]; placed[l] = dict(parent=leaf_parent(nb), by_contact_with=nb, contact_mm2=max(row)[0])
-    out = dict(nodes=[dict(id=i, term=a, name=T[a]['name'], via=r, parent=parent[i], labels=sorted(s)) for i, (s, a, r) in enumerate(nodes)],
-               leaves={l: dict(terms=[(t, T[t]['name']) for t in mapping[l]], how=how.get(l), parent=leaf_parent(l)) for l in sorted(mapping)},
-               placed_by_contact=placed, unmatched=[l for l in unmatched if l not in placed], dropped=dropped[:200], n_dropped=len(dropped))
+    val = dict(ids); val.update({'class:%s' % n: int(v) for v, n in classes.items() if int(v) not in (0, 255)})
+    H = json.load(open(huf)); S = json.load(open(statf))
+    labels = sorted(l for l, v in val.items() if str(v) in H['hist'])
+    hist = {l: H['hist'][str(val[l])] for l in labels}
+    spread = {}
+    for l in labels:
+        m = [d[str(val[l])] for d in H['scan_median'].values() if str(val[l]) in d]
+        spread[l] = float(np.std(m)) if len(m) >= 5 else None
+    C = S['contact_mm2']; contact = {l: {m: C[val[l]][val[m]] for m in labels} for l in labels}
+    terms = {l: mapping.get(l, []) for l in labels}
+    tree, repairs, tau = build(labels, terms, hist, np.array(H['edges'], float), spread, contact, T)
+    # labels the ontology leaves alone directly under the root (one structure, either side) are placed by their neighbours
+    lone = [c['leaf'] for c in tree['children'] if 'leaf' in c]
+    lone += [x['leaf'] for c in tree['children'] if 'children' in c and len(c['children']) == 2 and all('leaf' in x for x in c['children'])
+             and len({base(x['leaf'])[0] for x in c['children']}) == 1 for x in c['children']]
+    if lone: tree, repairs, tau = build(labels, terms, hist, np.array(H['edges'], float), spread, contact, T, untype=set(lone))
+    out = dict(tree=tree, repairs=repairs, noise_HU=tau, leaves={l: dict(terms=[(t, T[t]['name']) for t in terms[l]], how=how.get(l), value=val[l]) for l in labels},
+               no_term=[l for l in labels if not terms[l]], missing_brightness=sorted(set(val) - set(labels)))
+    # training form: every node gets an id; each label value gets the path of node ids from the root to its leaf
+    nodes, paths = [], {}
+    def number(nd, path):
+        k = len(nodes); nodes.append(dict(id=k, name=nd.get('name', nd.get('leaf')), term=nd.get('term'), parent=path[-1] if path else None, HU=nd.get('HU')))
+        if 'leaf' in nd: paths[nd['leaf']] = path + [k]; nodes[-1]['label'] = nd['leaf']; nodes[-1]['value'] = val[nd['leaf']]
+        for c in nd.get('children', []): number(c, path + [k])
+    number(tree, [])
+    sib = {}
+    for l, pth in paths.items(): sib[l] = pth[-2] if len(pth) > 1 else None
+    pairs = [(l, l[:-5] + '_right') for l in paths if l.endswith('_left') and l[:-5] + '_right' in paths]
+    out['checks'] = dict(labels=len(paths), all_labels_placed=sorted(set(val) - set(paths)) == [],
+                         left_right_pairs=len(pairs), pairs_not_siblings=[a for a, b in pairs if sib[a] != sib[b]],
+                         alone_at_root=[c['leaf'] for c in tree['children'] if 'leaf' in c])
+    out['nodes'] = nodes; out['paths'] = {l: p for l, p in paths.items()}; out['value_paths'] = {str(val[l]): p for l, p in paths.items()}
     json.dump(out, open(outf, 'w'), indent=1)
-    print(len(mapping), 'labels mapped;', len(placed), 'placed by contact:', {k: v['by_contact_with'] for k, v in placed.items()}, '; still unmatched:', [l for l in unmatched if l not in placed])
-    print(len(nodes), 'tree nodes;', len(dropped), 'crossing sets dropped')
+    print('checks:', json.dumps(out['checks']))
+    print(len(labels), 'labels;', 'noise %.1f HU;' % tau, 'repairs:', json.dumps(repairs, indent=1), 'no ontology term:', out['no_term'], '; no brightness data:', out['missing_brightness'])
