@@ -18,16 +18,15 @@ t0 = time.time()
 def log(*a): print('TT %5.0fs' % (time.time() - t0), *a, flush=True)
 
 def fov_stats(CT):
-    """the scanner fills voxels outside its reconstructed field of view with one fixed value, usually below air
-    (-1024 HU): record the lowest values and their shares, and call the field of view everything not at the
-    lowest value when that value is clearly below air and covers a connected region touching the volume's border."""
-    from scipy.ndimage import label
-    lo = float(CT.min()); share = float((CT == lo).mean()); low = np.unique(CT[CT <= -1000][:: max(1, (CT <= -1000).sum() // 200000)])
-    pad = CT == lo; fov = np.ones(CT.shape, bool); rule = 'none'
-    if lo < -1024 and share > 0:
-        lab, n = label(pad); edge = np.unique(np.concatenate([lab[0].ravel(), lab[-1].ravel(), lab[:, 0].ravel(), lab[:, -1].ravel()]))
-        fov = ~np.isin(lab, edge[edge > 0]); rule = 'padding value %.0f' % lo
-    return fov, dict(min=lo, min_share=round(share, 4), at_minus1024=round(float((CT == -1024).mean()), 4), lowest_values=[float(v) for v in low[:8]], rule=rule)
+    """outside the scanner's reconstructed field of view the CT holds one padding value. TotalSegmentator's set was
+    resampled to 1.5 mm, which smears that value at the edge but keeps the padded region exactly flat, while real air
+    carries scanner noise. So: outside = the region where the CT is exactly constant over a 3x3x3 window, connected to the
+    volume's border, grown by the window's half width."""
+    from scipy.ndimage import label, minimum_filter, maximum_filter, binary_dilation
+    flat = (maximum_filter(CT, 3) == minimum_filter(CT, 3)) & (CT < -500)
+    lab, n = label(flat); edge = np.unique(np.concatenate([lab[0].ravel(), lab[-1].ravel(), lab[:, 0].ravel(), lab[:, -1].ravel()]))
+    out = binary_dilation(np.isin(lab, edge[edge > 0]), np.ones((3, 3, 3), bool)); vals = np.unique(CT[out]) if out.any() else np.array([])
+    return ~out, dict(outside_share=round(float(out.mean()), 4), outside_values=[float(v) for v in vals[:6]], flat_share=round(float(flat.mean()), 4), rule='flat padding')
 
 if __name__ == '__main__':
     try: import totalsegmentator  # noqa: F401  (Colab: not preinstalled; HF Jobs: from the script header)

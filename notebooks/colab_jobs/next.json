@@ -1,3 +1,3 @@
-{"note": "SMOKE ts_tasks_job: open 'body' task + field-of-view check on 8 fault scans, native 1.5 mm (body data rectification B2)",
+{"note": "SMOKE 2 ts_tasks_job: flat-padding field of view + all 4 tasks (body, tissue_types, appendicular_bones, thigh_shoulder_muscles) at 3 mm on the 8 fault scans; licensed tasks need the Colab secret TOTALSEG_LICENSE",
  "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "body", "CASES": "s0973,s0833,s1063,s0004,s1048,s0748,s0594,s1155", "RES": "native", "OUT": "ts_tasks_smoke"}}
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "CASES": "s0973,s0833,s1063,s0004,s1048,s0748,s0594,s1155", "RES": "3", "OUT": "ts_tasks_smoke2"}}
