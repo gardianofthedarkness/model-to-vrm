@@ -115,7 +115,7 @@ How the gains split between the two sets of test heads:
 
 ## Limits
 
-- **Stray air near the surface.** PDDCA's labels count air trapped between the skin and the radiotherapy mask or headrest as body air. 1.1 learned some of it. On the elf, about 25–40 ml of small `airway` pieces appear beside the ears and in the hair, where 1.0 had almost none. A later release retrains with that air removed. Until then, drop small `airway` pieces that do not touch the main airway if they matter for your use.
+- **Stray air near the surface.** The training labels counted all plain air as airway, including the tops of the lungs (in scans that reach the shoulders) and the air in the folds of the outer ear. 1.1 learned some of it. On the elf, about 25–40 ml of small `airway` pieces appear beside the ears and in the hair, where 1.0 had almost none. [MARROW-1.2-head](https://huggingface.co/gardianofthedarkness/MARROW-1.2-head) is retrained with that air removed. With 1.1, drop small `airway` pieces that do not touch the main airway if they matter for your use.
 - **Coarse by design.** Expect about 1–3 mm median surface error, and more for thin parts. Teeth come out about 1.6× their true volume, and `other_bone` is unreliable.
 - **Left/right imbalance.** chew_right scores about 0.03 below chew_left even with mirrored training copies.
 - **Head and upper neck only.**

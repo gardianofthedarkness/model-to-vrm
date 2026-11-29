@@ -1,0 +1,49 @@
+{
+ "model": "MARROW-1.2-head",
+ "registry_code": "MARROW-S1.2-t16h-ft15",
+ "token_mm": 16,
+ "latent_channels": 8,
+ "voxel_mm": 1.0,
+ "compartments": [
+  "outside",
+  "fat_layer",
+  "skull",
+  "mandible",
+  "teeth",
+  "eyes",
+  "brain",
+  "chew_left",
+  "chew_right",
+  "tongue",
+  "airway",
+  "spine",
+  "other_bone",
+  "other_soft"
+ ],
+ "shell_feature_dim": 65,
+ "generator_width": 384,
+ "generator_layers": 8,
+ "sampling_steps": 16,
+ "latent_mean": [
+  -0.055665578693151474,
+  0.06080076843500137,
+  0.026342816650867462,
+  -0.16285063326358795,
+  -0.1976989358663559,
+  -0.10435871034860611,
+  -0.08437851816415787,
+  -0.06833050400018692
+ ],
+ "latent_std": [
+  0.9885920882225037,
+  1.1850154399871826,
+  0.9582163691520691,
+  1.1241923570632935,
+  1.0592244863510132,
+  1.0626400709152222,
+  0.9958363771438599,
+  0.9218586683273315
+ ],
+ "vae_steps": 12000,
+ "generator_steps": 65000
+}
