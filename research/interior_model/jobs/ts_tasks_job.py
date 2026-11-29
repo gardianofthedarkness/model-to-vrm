@@ -104,8 +104,11 @@ if __name__ == '__main__':
                 if os.path.exists(q): os.remove(q)
         pending.clear(); log('uploaded', len(stats), 'scans so far')
     cfg = dict(zp=zp, pre=pre, snap=snap, out=out, TASKS=TASKS, RES=RES)
-    with mp.get_context('spawn').Pool(PAR, _init, (cfg,), maxtasksperchild=25) as pool:
-        for k, (c, st) in enumerate(pool.imap_unordered(one, todo)):
+    from concurrent.futures import ProcessPoolExecutor, as_completed   # its workers are not daemonic, so TotalSegmentator may start its own
+    with ProcessPoolExecutor(PAR, mp_context=mp.get_context('spawn'), initializer=_init, initargs=(cfg,), max_tasks_per_child=25) as pool:
+        futs = [pool.submit(one, c) for c in todo]
+        for k, f in enumerate(as_completed(futs)):
+            c, st = f.result()
             stats[c] = st; pending.append(c)
             log(k + 1, '/', len(todo), c, json.dumps({t: (v if isinstance(v, str) else v.get('seconds')) for t, v in st.items() if t != 'fov'}))
             if (k + 1) % 8 == 0:
