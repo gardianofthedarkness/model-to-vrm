@@ -1,1 +1,3 @@
-{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "A100 TIMING TEST abdominal_muscles at the CT's own 1.5 mm (no 3 mm pre-shrink: the task's model works at 0.75 mm, so the shrink only blurred its input), 16 scans, 4 at once (user go 2026-11-29, options 1+2+3)",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "abdominal_muscles", "SHARD": "0/1", "LIMIT": "16", "RES": "native", "PAR": "4", "OUT": "ts_tasks_native", "UPLOAD_EVERY": "16"}}
