@@ -1,3 +1,3 @@
-{"note": "RUN 1 ts_tasks_job: abdominal_muscles + breasts (both open, no licence) at 3 mm on all adult TotalSegmentator CT scans; 4 at once; resumes; for the game muscle set (user 2026-11-29: main muscles are extremely important)",
+{"note": "TIMING TEST abdominal_muscles + breasts: 16 scans, 2 at once, to measure speed and memory before a full run (run 1 at 4 at once ran out of GPU memory, ~125 s per scan)",
  "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "abdominal_muscles,breasts", "SHARD": "0/1", "RES": "3", "PAR": "4", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "50"}}
+ "env": {"TASKS": "abdominal_muscles,breasts", "SHARD": "0/1", "LIMIT": "16", "RES": "3", "PAR": "2", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "16"}}
