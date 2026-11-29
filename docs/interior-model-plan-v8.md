@@ -688,3 +688,58 @@ set be added as training data without hurting the rest.** Concretely:
 - **Balance:** source and region tokens plus sampling weights, so a small set neither dominates nor vanishes.
 - **Gate:** adding a set must not lower scores on the untouched test sets (before/after check on each region).
 - **Cleaning per source** as needed (as clean_air did for PDDCA air).
+
+### 14.16 Full-body game stage: plan for review (2026-11-28)
+
+**Goal.** MARROW-body: from a character's closed body shell plus its rig skeleton, generate the physics compartments of
+the whole body (game branch, 14.11). Output per compartment: a small low-poly volume bound to its bones, plus a
+fat-thickness map over the skin, i.e. what the flesh runtime and the R3 teacher (hip, thigh, lower leg) need. Head and
+face stay in every training run (MARROW-1.2's 151 heads are part of the data). Non-commercial open source: NC licences
+are fine; no-derivatives sets stay out of public weights.
+
+**1. Compartments (about 35, all from labels we have or can pseudo-label).**
+| Group | Compartments | Source labels |
+|---|---|---|
+| rigid | skull, mandible, teeth (head stage); spine; rib cage (ribs, sternum, costal cartilage); shoulder girdle per side (clavicle, scapula); pelvis (hip bones, sacrum); humerus, forearm bones, hand bones, femur, shank bones, foot bones per side | TotalSegmentator `total`; `appendicular_bones` (licensed, key in the vault) |
+| air | lungs per side; airway (trachea, head airway as now) | `total`; clean_air rule |
+| organ masses | heart and mediastinum (heart, great vessels, oesophagus); viscera (liver, spleen, stomach, bowel, kidneys, pancreas, bladder, gut gas) | `total` |
+| muscles per side | back (autochthon); iliopsoas; gluteal (max, med, min); thigh front, back, inner; calf; deltoid and shoulder; upper arm front, back; forearm; chest and belly wall (skeletal muscle not named above) | `total`; `thigh_shoulder_muscles` and `tissue_types` (licensed) |
+| fat | fat layer under the skin; inner (torso) fat; breast | `tissue_types`; `breasts` (open) |
+| rest | head compartments as MARROW-1.2; other soft tissue | |
+Where a muscle group has no label in a scan, that scan carries only "skeletal muscle" there (partial labels, 14.15).
+
+**2. Body frame from the skeleton (the key design choice).** CT people lie down, often with arms above the head; game
+characters stand in rest pose; regional sets (a hand, a foot, a head) come alone. So token positions are not global.
+Each token gets the id of its nearest bone segment and its coordinates in that segment's frame (origin and axes from the
+segment's joints). The same encoding works for a whole body, a trunk scan with arms up, or a hand-only scan, which is
+what makes partial sets addable. Joints for training scans come from their bone labels (joint centre between adjacent
+bones); for characters from the VRM rig. Segments outside a scan are absent, not empty.
+
+**3. Model.** The head stage's pieces, scaled: patch-transformer VAE at 16 mm with the larger class list, then the flow
+transformer over its codes, conditioned on shell tokens plus the skeleton (segment id, segment-frame coordinates, joint
+positions as extra tokens). A whole adult body is about 17,000 tokens at 16 mm; training uses random windows of up to
+about 4,000 tokens, and generation covers the body in overlapping windows built by the diffusion-forcing rule (14.13),
+so seams are learned, not stitched. Losses only on known voxels and on the compartments each source labels; a source
+token and per-source sampling weights; hair and cloth augmentation as now (cloth simulation, 14.14, later).
+
+**4. Data, first version.** TotalSegmentator CT (1,226 adult scans, labels_v1 plus pseudo-labels: `tissue_types` for
+the 817 without it, `appendicular_bones`, `thigh_shoulder_muscles`, `breasts`; at TotalSegmentator's 3 mm fast setting,
+enough for 16 mm tokens); the 151 heads; VSDFullBody (about 104 whole bodies with hands, pseudo-labelled the same way);
+specialised hand and foot sets (hand-foot-data.md) as partial data. Cut sides and cut ends are unknown. Clean-up: table
+lines in the body mask; plain air outside lungs and airway (as clean_air). Later: whole-body MRI limbs (needs an MRI
+labeller), cloth simulation, prone scans for gravity.
+
+**5. Gravity (known gap).** All CT bodies lie on their backs, so bust and belly are shaped lying down. First version
+accepts this and records it (a "lying" flag per source, constant for now). The flesh runtime and the R3 teacher already
+simulate soft tissue under gravity, so a standing character's fat can settle there. Prone-plus-supine scans (CT
+colonography, same people both ways) can later teach the flag's effect.
+
+**6. Order of work, cheapest first; each step gated.**
+- **B0, local CPU:** joints and segment frames from labels on 20 scans of different kinds (trunk, arms up, arms down,
+  pelvis only, head); pictures. Gate: frames look right by eye on all 20.
+- **B1, local CPU:** compartment maps on 10 scans; pictures. Gate: every compartment in the right place.
+- **B2, Colab GPU:** pseudo-labelling job (4 TotalSegmentator tasks at 3 mm over about 1,330 CTs). Cost table first.
+- **B3, small GPU:** smoke run on a few hundred scans: autoencoder gate per compartment, then a short generator.
+  Partial-data check: train with and without the pelvis-only scans; the other regions must not drop.
+- **B4:** full run, cost table first; scored per region (volumes, centres, one piece per bone and muscle) and on a full
+  character: the elf's body (shell / output / overlay picture).
