@@ -1,1 +1,3 @@
-{"note": "nothing queued (body data smoke done 2026-11-29; licensed-task smoke waits for the TOTALSEG_LICENSE Colab secret)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "SMOKE 2 ts_tasks_job: flat-padding field of view + all 4 tasks (body, tissue_types, appendicular_bones, thigh_shoulder_muscles) at 3 mm on the 8 fault scans",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "CASES": "s0973,s0833,s1063,s0004,s1048,s0748,s0594,s1155", "RES": "3", "OUT": "ts_tasks_smoke2"}}
