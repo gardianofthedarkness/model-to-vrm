@@ -20,7 +20,8 @@ PRESET = 'next'
 JOB, REPO_SUFFIX, COMMIT, ENV = 'elf_gen_job.py', 'hanseg-ct-mr', 'main', {}
 if PRESET:
     import json, urllib.request
-    _p = json.load(urllib.request.urlopen('https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/main/notebooks/colab_jobs/%s.json' % PRESET))
+    _sha = json.load(urllib.request.urlopen('https://api.github.com/repos/gardianofthedarkness/model-to-vrm/commits/main'))['sha']   # read at the exact commit: raw .../main/ can be served stale for minutes
+    _p = json.load(urllib.request.urlopen('https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/notebooks/colab_jobs/%s.json' % (_sha, PRESET)))
     JOB, REPO_SUFFIX, COMMIT, ENV = _p['job'], _p.get('repo_suffix', REPO_SUFFIX), _p.get('commit', 'main'), _p.get('env', {})
     print('job', JOB, '| note:', _p.get('note', '')); print('settings', ENV)
 '''),
