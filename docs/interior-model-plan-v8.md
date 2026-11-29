@@ -754,3 +754,54 @@ colonography, same people both ways) can later teach the flag's effect.
   Partial-data check: train with and without the pelvis-only scans; the other regions must not drop.
 - **B4:** full run, cost table first; scored per region (volumes, centres, one piece per bone and muscle) and on a full
   character: the elf's body (shell / output / overlay picture).
+
+### 14.17 Body model: automatic label hierarchy and a larger model (plan for review, 2026-11-29)
+
+**User direction (2026-11-29):** the full body has too many structures to hand-check, so the label hierarchy matters but
+must be derived automatically; the model must be much larger than the head model.
+
+**Why change the targets.** The head model learns 14 hand-picked compartments (game.py maps 64 names into them; "other
+soft" is everything unnamed). B1 does the same with 49 for the body. A fixed hand-made list fixes the model to one
+engine's needs and makes partial sets awkward. Instead the model learns the finest labels there are (about 190 named
+structures plus the tissue classes), and every coarser label (a muscle group, "muscle, group not given", "bone", a
+game compartment) is a node of a tree above them. Compartments for a game become a cut through the tree after
+generation: changing them needs no retraining.
+
+**A. The tree, derived, not written (no per-label hand decisions).**
+1. *Ontology backbone.* TotalSegmentator ships a mapping of its classes to SNOMED-CT codes; UBERON (open, CC BY) carries
+   cross-references from SNOMED/FMA and its own is-a and part-of links. Walking those gives each label its ancestors
+   (e.g. quadriceps -> thigh muscle -> skeletal muscle -> soft tissue). Labels with no code (our tissue classes, unknown)
+   attach at their material node. Licence check on the SNOMED file first; UBERON alone is the fallback.
+2. *Data check and split.* Per label, from the 1,226 scans: CT brightness distribution (material), which labels it touches
+   (contact graph), how often it co-occurs, side. Where the ontology groups two labels that the data separates (different
+   material, never in contact), the tree is split there; this is computed, not judged.
+3. *Physics cut, automatic.* Rigid pieces = connected bone material in the contact graph, split at joints (the B0 joint
+   finder); soft masses = the ontology's organ and muscle-group nodes; the number of game compartments is a parameter
+   the engine asks for (the tree is cut at the level giving that count), not a list.
+4. *Gate, automatic plus one picture:* every leaf under exactly one material; each left/right pair are siblings; each
+   source's labels map to tree nodes with no leftovers; one picture of the whole tree for the user (not per label).
+
+**B. Training with the tree.** Each source gives, per voxel, a node of the tree (a leaf if named; "skeletal muscle" for
+class 6; "bone" for a dense fragment). Loss on the generator's decoded output: minus log of the summed probability of
+the leaves under that node (the marginal, set-valued loss of 14.15), plus a tree-weighted term so near misses (wrong
+thigh muscle) cost less than far ones (muscle called bone). Not in the autoencoder: there it collapsed plain tissue
+(memory 2026-11). The autoencoder reconstructs the given node labels exactly; a cheap test decides how it represents
+node labels (as their own classes, or as leaf sets) before any long run.
+
+**C. A larger model, size chosen by a scaling test, not guessed.** Head today: autoencoder about 13M parameters,
+generator about 14M (8 layers, width 384), 8 numbers per 16 mm cell, about 1,500 cells per head. Body: about 17,000
+cells, about 190 leaves plus tissue fields. So: latent channels 8 -> 32 (tested 16/32/64 by reconstruction per leaf and
+per node), and three generator sizes, about 30M, 100M and 300M (widths 512/768/1024, 12/16/24 layers), trained briefly on
+the same few hundred scans; validation loss and the per-node scores pick the size (stop growing where the larger one
+stops helping on held-out scans; about 1,500 bodies may not feed 300M). Windows of up to 4,000 cells with full
+attention, as planned.
+
+**D. Order, each step gated; GPU steps on Colab, cost table before anything beyond a small card.**
+- H0, local CPU: the tree from the ontology plus the data statistics; brightness per label needs the raw CT (a CPU job
+  over the private CT copies). Gate as in A4.
+- H1, small GPU: autoencoder test on about 100 scans: 16/32/64 channels, per-leaf and per-node reconstruction, node-label
+  representation test. Gate: every node above a score set from the head model's own per-compartment scores.
+- B3, small GPU: scaling smoke, three generator sizes on a few hundred scans; partial-data check (with and without the
+  pelvis-only scans, other regions must not drop).
+- B4: full run at the chosen size, cost table first.
+Breast (open `breasts` task) can join the B2 data before H1.
