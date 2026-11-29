@@ -30,6 +30,8 @@ def fov_stats(CT):
     return fov, dict(min=lo, min_share=round(share, 4), at_minus1024=round(float((CT == -1024).mean()), 4), lowest_values=[float(v) for v in low[:8]], rule=rule)
 
 if __name__ == '__main__':
+    try: import totalsegmentator  # noqa: F401  (Colab: not preinstalled; HF Jobs: from the script header)
+    except ImportError: subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'TotalSegmentator'], check=True)
     import nibabel as nib
     from scipy.ndimage import zoom
     from huggingface_hub import HfApi, hf_hub_download, snapshot_download
