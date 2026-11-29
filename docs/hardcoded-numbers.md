@@ -225,3 +225,4 @@ Files with no violation at all: loose_vote.py, contacts_combine.py, contacts_spl
 - pipeline.py also runs, unaudited: parts/views_vis.py, part_colours.py, part_normals.py, contacts_find.py, show_subcontacts.py, geo_views.py, geo_vote.py, geo_paint.py; rig/fit_mhr.py, rig/skeleton.py; agents/geo_colour_parts.py (from segment_label.py:161).
 - pipeline.py:38-39 still runs the MHR fit and stick skeleton; kp_frames.py exists to replace it but is not a pipeline step.
 - pipeline.py:41, 70: the step marker `tex_a315.npz` is tied to the 8-view / 45-degree choice in body_views.py:20.
+- `research/interior_model/body_frames.py` CONTACT_VOX = 3 (voxels, 4.5 mm at 1.5 mm): the band of a long bone's surface, beyond its closest approach to the partner bone, used as the joint's contact zone for the sphere fit. Checked on 19 scans in B0 (2026-11-28): hip spheres 20-25 mm radius, matching femoral heads.
