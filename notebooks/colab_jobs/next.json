@@ -1,8 +1,1 @@
-{"note": "MARROW-S1.2 (candidate 1.2) as a FINE-TUNE of 1.1: clean airway labels (lung tops and ear-fold air -> unknown), 1.1 autoencoder kept, 1.1 generator fine-tuned 15k steps at lr 1e-4; L4, 3 processes at once",
- "job": "field_suite_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
- "env": {"SUITE": "marrow_s1_2_t16", "FIELDS": "game_v1", "CLASSES": "game", "TOK": "16", "ARCH": "tvae",
-         "WARMUP": "1", "HAIR": "2", "GAME_PDDCA": "gardianofthedarkness/pddca-ct", "GAME_MIRROR": "1", "GAME_AIRFIX": "1",
-         "TRAIN_SOURCES": "ts,hanseg,pddca", "TEST_SOURCES": "ts,hanseg,pddca", "ARMS": "NHL", "SEEDS": "0",
-         "AE_STEPS": "12000", "STEPS": "25000", "NHL_STEPS": "15000", "LR": "1e-4", "SHARDS": "8", "GATE_HEADS": "4",
-         "MAXPAR": "3", "GPU_LOG": "300", "HEARTBEAT": "600",
-         "AE_FROM": "field_exp/marrow_s1_1_t16/ae_soft/ae_soft.pt", "FLOW_FROM": "field_exp/marrow_s1_1_t16/NHL_s0/flow.pt"}}
+{"note": "nothing queued (MARROW-S1.2 fine-tune finished 2026-11-28)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
