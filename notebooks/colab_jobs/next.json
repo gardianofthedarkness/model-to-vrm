@@ -1,3 +1,3 @@
-{"note": "FULL RUN ts_tasks_job: body, tissue_types, appendicular_bones, thigh_shoulder_muscles at 3 mm on all adult TotalSegmentator CT scans + field of view; 6 scans at once; resumes, uploads every 100 (user go 2026-11-29)",
+{"note": "RETRY ts_tasks_job: the scans that ran out of GPU memory in the full run (late in the run, 6 at once); 2 scans at once; resumes, so only missing task outputs run (user go 2026-11-29)",
  "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/1", "RES": "3", "PAR": "6", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "100"}}
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/1", "RES": "3", "PAR": "2", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "20"}}
