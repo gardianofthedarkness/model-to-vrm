@@ -32,7 +32,8 @@ def one(c, G):
     d = os.path.abspath(os.path.join('tmp', c)); os.makedirs(d, exist_ok=True); p = os.path.join(d, 'ct.nii.gz')
     open(p, 'wb').write(G['Z'].read(G['pre'][c] + 'ct.nii.gz'))
     t1 = time.time()
-    r = subprocess.run([MM, '-i', p, '-o', d, '-v', '1.4', '-s', '75', '-c', 'auto'], capture_output=True, text=True)
+    r = subprocess.run([MM, '-i', p, '-o', d, '-v', '1.4', '-s', '75', '-c', 'auto'], capture_output=True, text=True,
+                       env=dict(os.environ, MPLBACKEND='Agg'))   # Colab's inline plotting backend does not exist in MuscleMap's environment
     secs = time.time() - t1
     out = [f for f in os.listdir(d) if f.endswith('_dseg.nii.gz')]
     if not out: return dict(error='no output: ' + (r.stderr or r.stdout)[-400:])
