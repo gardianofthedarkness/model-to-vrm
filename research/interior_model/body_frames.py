@@ -51,11 +51,11 @@ def frame(origin, long_ax, lr=None, fallback=None):
 def run(L, ids):
     I = lambda *n: [ids[k] for k in n if k in ids]
     out = dict(joints={}, segments={})
-    vert = {}
+    vert, part = {}, {}      # whole vertebrae; vertebrae cut by the scan box (centroid of the part in view)
     for p, n in (('C', 7), ('T', 12), ('L', 5)):
         for i in range(1, n + 1):
             m = L == ids['vertebrae_%s%d' % (p, i)]
-            if m.sum() > 50 and not cut(m, L): vert['%s%d' % (p, i)] = np.argwhere(m).mean(0) * VOX
+            if m.sum() > 50: (part if cut(m, L) else vert)['%s%d' % (p, i)] = np.argwhere(m).mean(0) * VOX
     order = ['C%d' % i for i in range(1, 8)] + ['T%d' % i for i in range(1, 13)] + ['L%d' % i for i in range(1, 6)]
     seq = [k for k in order if k in vert]
     for a, b in zip(seq, seq[1:]):
@@ -75,10 +75,13 @@ def run(L, ids):
     lr_body = next((v for v in (lr_hip, lr_sh, bone_lr('scapula'), bone_lr('hip'), bone_lr('clavicula'), bone_lr('femur'), bone_lr('humerus')) if v is not None), None)
     # spine segments: line through the vertebra centroids, upwards
     for seg, pre in (('neck', 'C'), ('thorax', 'T'), ('lumbar', 'L')):
-        pts = np.array([vert[k] for k in seq if k.startswith(pre)])
+        pts = np.array([vert[k] for k in seq if k.startswith(pre)]); partial = False
+        if len(pts) < 3:      # belly- or chest-only scans: fall back on the vertebrae the scan cuts (their visible parts)
+            alls = [k for k in order if k.startswith(pre) and (k in vert or k in part)]
+            if len(alls) >= 3: pts = np.array([vert.get(k, part.get(k)) for k in alls]); partial = True
         if len(pts) >= 3:
             m, ax = pca(pts); up = ax[0] if ax[0][2] > 0 else -ax[0]   # RAS: +z is up; sign only
-            out['segments'][seg] = dict(frame(pts[np.argmin(pts[:, 2])], up, lr_body, ax[1]), vertebrae=len(pts))
+            out['segments'][seg] = dict(frame(pts[np.argmin(pts[:, 2])], up, lr_body, ax[1]), vertebrae=len(pts), partial=partial)
     # pelvis: origin between the hip joints, up towards L5 / the lumbar spine
     pel = np.isin(L, I('hip_left', 'hip_right', 'sacrum'))
     if pel.sum() > 500 and (not cut(pel, L) or lr_hip is not None):

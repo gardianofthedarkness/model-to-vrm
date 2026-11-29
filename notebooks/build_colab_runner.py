@@ -9,6 +9,7 @@ cells = [
 # Interior model: run a job on a Colab GPU
 1. Runtime -> Change runtime type -> pick a GPU (A100 or L4 for training, T4 for small checks).
 2. Secrets (key icon, left): `HF_TOKEN` with write access to your private dataset repos, notebook access on.
+   Optional `TOTALSEG_LICENSE`: the TotalSegmentator licence key, for jobs that run its licensed tasks.
 3. Set the job in the next cell, then Runtime -> Run all. Keep this tab open (on the Pro plan a closed tab stops the run).
 Results are uploaded to the private Hugging Face repo by the job itself, as on Hugging Face Jobs.
 '''),
@@ -30,6 +31,8 @@ print(subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=c
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'huggingface_hub>=1.0', 'hf_xet', 'scikit-image', 'scipy', 'SimpleITK', 'nibabel'], check=True)
 from google.colab import userdata
 os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN')
+try: os.environ['TOTALSEG_LICENSE'] = userdata.get('TOTALSEG_LICENSE')      # optional: licensed TotalSegmentator tasks
+except Exception: pass
 from huggingface_hub import HfApi
 user = HfApi().whoami()['name']; repo = '%s/%s' % (user, REPO_SUFFIX)
 print('private repo', repo, 'private:', HfApi().repo_info(repo, repo_type='dataset').private)

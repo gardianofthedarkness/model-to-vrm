@@ -1,1 +1,3 @@
-{"note": "nothing queued (MARROW-S1.2 fine-tune finished 2026-11-28)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "SMOKE ts_tasks_job: open 'body' task + field-of-view check on 8 fault scans, native 1.5 mm (body data rectification B2)",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "body", "CASES": "s0973,s0833,s1063,s0004,s1048,s0748,s0594,s1155", "RES": "native", "OUT": "ts_tasks_smoke"}}
