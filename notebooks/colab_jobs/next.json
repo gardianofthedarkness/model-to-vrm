@@ -1,1 +1,3 @@
-{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "FULL RUN ts_tasks_job: body, tissue_types, appendicular_bones, thigh_shoulder_muscles at 3 mm on all adult TotalSegmentator CT scans + field of view; 6 scans at once; resumes, uploads every 100 (user go 2026-11-29)",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/1", "RES": "3", "PAR": "6", "OUT": "ts_tasks_v1", "UPLOAD_EVERY": "100"}}
