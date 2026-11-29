@@ -1,3 +1,3 @@
-{"note": "SMOKE 2 ts_tasks_job: flat-padding field of view + all 4 tasks (body, tissue_types, appendicular_bones, thigh_shoulder_muscles) at 3 mm on the 8 fault scans",
+{"note": "PACKING TEST ts_tasks_job: 4 tasks at 3 mm, 32 scans, 4 scans at once on one card (measures throughput and GPU memory for the cost table)",
  "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "CASES": "s0973,s0833,s1063,s0004,s1048,s0748,s0594,s1155", "RES": "3", "OUT": "ts_tasks_smoke2"}}
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/38", "RES": "3", "PAR": "4", "OUT": "ts_tasks_par", "UPLOAD_EVERY": "100"}}
