@@ -725,7 +725,7 @@ token and per-source sampling weights; hair and cloth augmentation as now (cloth
 **4. Data, first version.** TotalSegmentator CT (1,226 adult scans, labels_v1 plus pseudo-labels: `tissue_types` for
 the 817 without it, `appendicular_bones`, `thigh_shoulder_muscles`, `breasts`; at TotalSegmentator's 3 mm fast setting,
 enough for 16 mm tokens); the 151 heads; VSDFullBody (about 104 whole bodies with hands, pseudo-labelled the same way);
-specialised hand and foot sets (hand-foot-data.md) as partial data. Cut sides and cut ends are unknown. Clean-up: table
+specialised hand and foot sets as partial data (hand-foot-data.md, 2026-11-28): no open labelled hand CT exists; hands from VSDFullBody pseudo-labels plus PIANO hand MRI (50 volumes, bone masks, joints, NIMBLE muscle masks; data terms and ages to confirm) and USC hand MRI (4 adults, 12 poses, CC BY 4.0, unlabelled, for the skin and fat envelope); feet from BoneHub vsd-feet-seg (30 feet, 56 bones, CC BY-NC-SA), Visible Human lower-limb geometry (2 people, 76 muscles, 2 fat layers, CC BY 4.0) and Utah arthrodesis CT (CC BY 3.0). MRI sets need an MRI-to-compartment step. No open standing foot CT exists. Cut sides and cut ends are unknown. Clean-up: table
 lines in the body mask; plain air outside lungs and airway (as clean_air). Later: whole-body MRI limbs (needs an MRI
 labeller), cloth simulation, prone scans for gravity.
 
