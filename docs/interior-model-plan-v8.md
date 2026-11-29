@@ -846,3 +846,22 @@ Still without an open voxel source: biceps brachii, brachialis, forearm muscles,
 - **M3:** label tree rebuilt by H0's code (new names link to UBERON the same way).
 - **Later, for the arm and forearm:** atlas fit of BodyParts3D/Z-Anatomy per segment inside the muscle mask, or a
   better source if one appears; until then those regions stay "muscle, group not given".
+
+### 14.19 Labelling and training speed-ups: tested before the full plan (2026-11-29)
+
+**User (2026-11-29):** options 1+2+3 approved (subset labelling, MuscleMap tuned, A100 test); SuperMimic's world-model
+idea belongs to the later muscle-physics network, its practical ideas may help here; "quantitatively test all these
+ideas until you are confident to propose a full data preparation + training plan".
+M1 result (20 thigh/leg scans): MuscleMap sides 100 % correct, no slice gaps, thigh strands 80-99 % inside their
+TotalSegmentator group and 94-99 % inside muscle; weak: biceps femoris short head (55 % in group), gluteus
+minimus/medius border, and small deep muscles (quadratus lumborum 18 %, obturator internus 37 % inside muscle).
+| Test | Question | Measure | Decides |
+|---|---|---|---|
+| E1 | trunk-muscle teacher: A100 vs L4; CT's own 1.5 mm vs our 3 mm pre-shrink | seconds per scan, units per scan; agreement of the two inputs, share inside muscle | card and input for the trunk teacher |
+| E2 | MuscleMap with slice crop + 50 % overlap vs full scan + 75 % | Dice per muscle against the 75 % run, seconds per scan | MuscleMap settings |
+| E3 | automatic label filter (SuperMimic's feasibility filter, adapted) | per muscle and scan: wrong side, outside muscle, volume far from its own spread, broken into pieces; how many flagged; pictures of the flagged | filter rules |
+| E4 | fast student labeller (a learned stand-in for the slow teachers) | a 3D network trained on teacher labels from 25/50/100/200 scans, scored against the teacher on held-out scans per muscle; seconds per scan | whether the teachers run on a subset and the student labels the rest, and how many teacher scans |
+| E5 | hard-example sampling (SuperMimic's return-based resets, adapted) | student trained with uniform vs loss-weighted scan sampling, same steps; held-out score | sampling rule for the generator |
+| E6 | does the label filter help | student trained on filtered vs unfiltered teacher labels; held-out score on filter-clean scans | keep the filter or not |
+Teacher labels for E4 (about 200 trunk scans, about 200 leg scans) are the subsets of options 1-2. GPU: small cards for
+tests; cost table before anything larger. The full data preparation + training plan follows these results.
