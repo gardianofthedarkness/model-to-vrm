@@ -1,3 +1,1 @@
-{"note": "PACKING TEST ts_tasks_job: 4 tasks at 3 mm, 32 scans, 4 scans at once on one card (measures throughput and GPU memory for the cost table)",
- "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/38", "RES": "3", "PAR": "4", "OUT": "ts_tasks_par2", "UPLOAD_EVERY": "100"}}
+{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
