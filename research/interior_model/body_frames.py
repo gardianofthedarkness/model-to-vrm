@@ -95,9 +95,12 @@ def run(L, ids):
         out['segments']['pelvis'] = dict(frame(o, up, lr_hip if lr_hip is not None else lr_body, ax[1]), cut=cut(pel, L))
     skull = np.isin(L, I('skull'))
     c1 = L == ids['vertebrae_C1']
-    if skull.sum() > 500 and c1.sum() > 50:            # the head hangs on C1: a skull label with no C1 below it is a stray fragment
+    if skull.sum() > 500 and c1.sum() > 50:            # the head hangs on C1
         m, ax = pca(np.argwhere(skull)[::7] * VOX); a = np.argwhere(c1).mean(0) * VOX   # C1 centroid, even if C1 is partly cut
-        out['segments']['head'] = dict(frame(a, m - a, lr_body, ax[1]), cut=cut(skull, L))
+        out['segments']['head'] = dict(frame(a, m - a, lr_body, ax[1]), cut=cut(skull, L), anchor='C1')
+    elif skull.sum() > 500:                            # head-only scan ending above C1 (body_rectify keeps only a skull that holds the brain)
+        m, ax = pca(np.argwhere(skull)[::7] * VOX)
+        out['segments']['head'] = dict(frame(m, np.array([0., 0., 1.]), lr_body, ax[1]), cut=cut(skull, L), anchor='skull')   # RAS +z = up
     for side in ('left', 'right'):
         for bone, joint in (('femur', 'hip'), ('humerus', 'shoulder')):
             b = L == ids[bone + '_' + side]

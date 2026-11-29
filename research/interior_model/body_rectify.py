@@ -4,7 +4,8 @@ labels_v2. Every rule is about what the scan shows, not a tuned number.
 1. Stray fragments. A structure that is one piece in a body (each bone, each solid organ) keeps its largest connected
    piece. Its other pieces take the structure label they touch most (a sliver of L3 marked L4 joins L3); a piece that
    touches no other structure takes the brightness class of its kind (bone -> dense, organ -> lean).
-2. Anatomical anchors. A skull label with no C1 in the scan is a stray (the head hangs on C1): it becomes dense.
+2. Anatomical anchors. A skull label with no C1 and no brain against it is a stray: it becomes dense (a head-only scan
+   ends above C1 but its skull holds the brain).
 3. Body and field of view (needs the GPU job): body = TotalSegmentator's `body` task (drops the table, wires and
    blankets); outside the scanner's field of view = unknown (255), never "outside".
 4. New labels (needs the GPU job): skeletal muscle and torso fat from `tissue_types`, named muscles from
@@ -40,9 +41,15 @@ def clean_fragments(L, ids):
     return L, moved
 
 def anchor_rules(L, ids):
+    """a skull label is real when it sits on C1 or holds the brain (head-only scans end above C1); otherwise it is a
+    stray (on the 222 labels_v1 scans with a skull and no C1: touching brain -> skull >= 227 ml, else <= 89 ml)"""
     L = L.copy(); notes = {}
     sk = L == ids['skull']
-    if sk.any() and not (L == ids['vertebrae_C1']).any(): L[sk] = DENSE; notes['skull_without_C1'] = int(sk.sum())
+    if sk.any() and not (L == ids['vertebrae_C1']).any():
+        br = L == ids['brain']
+        holds = br.any() and (ndi.binary_dilation(br) & sk).any()
+        if not holds: L[sk] = DENSE; notes['skull_without_C1'] = int(sk.sum())
+        else: notes['skull_on_brain_no_C1'] = int(sk.sum())
     return L, notes
 
 # ---- steps 3-4: merge with the GPU job's outputs (ts_tasks_v1) -------------------------------------------------------
