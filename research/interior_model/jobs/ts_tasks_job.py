@@ -77,7 +77,10 @@ def warm_weights(tasks):
         bad = []
         for t in tasks:
             try: totalsegmentator(p, None, task=t, ml=True, quiet=True, device='gpu')
-            except Exception as e: bad.append('%s (%s)' % (t, type(e).__name__))
+            except Exception as e:                    # only a damaged or missing model file counts; other errors on the dummy volume do not
+                msg = '%s %s' % (type(e).__name__, e)
+                if any(k in msg for k in ('PytorchStreamReader', 'BadZipFile', 'zip archive', 'CRC', 'EOFError', 'Unpickling', 'No such file')): bad.append('%s (%s)' % (t, type(e).__name__))
+                else: log('warm-up on the dummy volume:', t, msg[:160], '(not a weights problem; carrying on)')
         if not bad: log('weights ready for', tasks); return
         log('weights failed to load:', bad, '- clearing the model cache and fetching again')
         shutil.rmtree(home, ignore_errors=True)
