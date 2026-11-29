@@ -1,1 +1,3 @@
-{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "SMOKE label_hu_job (CPU runtime): CT brightness histograms per label on 20 scans, H0 of plan v8 14.17 (user go 2026-11-29)",
+ "job": "label_hu_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"OUT": "label_hu_smoke", "LIMIT": "20"}}
