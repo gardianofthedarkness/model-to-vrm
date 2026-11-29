@@ -27,8 +27,13 @@ def sphere_fit(P):
 def surface(m): return m & ~ndi.binary_erosion(m)
 
 def cut(m, L):
-    """True when the mask touches any face of the scan's box (an end of the scan, or its side edge)."""
-    return bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any())
+    """True when the mask touches any face of the scan's box (an end of the scan, or its side edge), or touches the
+    unknown region outside the scanner's field of view (255, labels_v2)."""
+    if m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any(): return True
+    sl = ndi.find_objects(m.astype(np.uint8))
+    if not sl or sl[0] is None: return False
+    box = tuple(slice(max(0, q.start - 1), q.stop + 1) for q in sl[0])
+    return bool((ndi.binary_dilation(m[box]) & (L[box] == 255)).any())
 
 def ball_joint(L, long_ids, partner_ids):
     A = np.isin(L, long_ids); B = np.isin(L, partner_ids)
@@ -108,10 +113,23 @@ def run(L, ids):
             out['segments']['girdle_' + side] = dict(frame(m, ax[0] if ax[0][2] > 0 else -ax[0], lr_body, ax[1]), cut=cut(g, L))
     return out
 
+def _ids(src):
+    for f in ('label_ids_v2.json', 'label_ids.json'):
+        if os.path.exists(os.path.join(src, f)): return json.load(open(os.path.join(src, f)))['ids']
+
+def _one(a):
+    src, e = a; L = np.load(os.path.join(src, e['case'] + '.npz'))['labels']
+    try: return e['case'], dict(e, **run(L, _ids(src)))
+    except Exception as x: return e['case'], dict(e, failed='%s %s' % (type(x).__name__, str(x)[:200]))
+
 if __name__ == '__main__':
-    src, cases, dst = sys.argv[1:4]; os.makedirs(dst, exist_ok=True)
-    ids = json.load(open(os.path.join(src, 'label_ids.json')))['ids']; R = {}
-    for e in json.load(open(cases)):
-        c = e['case']; L = np.load(os.path.join(src, c + '.npz'))['labels']; R[c] = dict(e, **run(L, ids))
-        print(c, e['group'], sorted(R[c]['segments']), len(R[c]['joints']), flush=True)
+    """args: <labels dir> <cases json, or 'all'> <out dir> [workers]"""
+    from concurrent.futures import ProcessPoolExecutor
+    src, cases, dst = sys.argv[1:4]; W = int(sys.argv[4]) if len(sys.argv) > 4 else 1; os.makedirs(dst, exist_ok=True)
+    E = [dict(case=f[:-4], group='') for f in sorted(os.listdir(src)) if f.endswith('.npz')] if cases == 'all' else json.load(open(cases))
+    R = {}
+    with ProcessPoolExecutor(W) as ex:
+        for k, (c, r) in enumerate(ex.map(_one, [(src, e) for e in E], chunksize=4), 1):
+            R[c] = r
+            if k % 50 == 0 or 'failed' in r: print(k, c, r.get('failed', sorted(r['segments'])), flush=True)
     json.dump(R, open(os.path.join(dst, 'b0_frames.json'), 'w'), indent=1)
