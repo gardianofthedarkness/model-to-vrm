@@ -80,10 +80,9 @@ def merge(L, body, fov, tissue, app, tsm, ids):
     v2 = ids_v2(ids); out = L.copy(); notes = {}; struct = (L >= 10) & (L != 255)
     B = body > 0
     table = (L > 0) & ~B & ~struct; out[table] = 0; notes['removed_outside_body_ml'] = round(float(table.sum()) * 3.375e-3, 1)
-    hole = B & (L == 0)                                # inside the body but 0 in labels_v1: take the nearest labelled voxel's class
-    if hole.any():
-        _, idx = ndi.distance_transform_edt(L == 0, return_indices=True); out[hole] = L[tuple(i[hole] for i in idx)]
-        notes['filled_inside_body_ml'] = round(float(hole.sum()) * 3.375e-3, 1)
+    hole = B & (L == 0)                                # inside the body but outside labels_v1's body mask: that mask was a brightness
+    out[hole] = 4                                      # cut (Otsu), so these voxels are dark = air (lungs it missed, gas); never a copied neighbour label
+    notes['air_inside_body_ml'] = round(float(hole.sum()) * 3.375e-3, 1)
     free = (out > 0) & (out < 10)                       # body voxels with no named structure
     fatHU = free & np.isin(out, [1, 2])
     out[free & (tissue == 1)] = 1; out[free & (tissue == 2)] = 2; out[free & (tissue == 3)] = MUSCLE
