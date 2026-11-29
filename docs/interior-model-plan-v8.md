@@ -820,3 +820,29 @@ brightness of spongy bone, 315-575 against 465+ HU at the 90th percentile); the 
 classes. Checks: all 173 placed, 45 of 45 left/right pairs siblings, 3 rare labels alone at the root (kidney cysts, left
 atrial appendage). Private repo `label_tree_v1/`, `label_hu_v1/`. Next: H1 autoencoder test.
 
+### 14.18 Game muscle set: every main muscle that shapes the outline in motion (plan for review, 2026-11-29)
+
+**User (2026-11-29):** the game model needs all main muscles that influence motion, e.g. the thigh as its separate
+strands, so the thigh's contour, shadows and rendering change with each motion. "These muscles are extremely important."
+Sources found (docs/individual-muscle-sources.md; key facts checked on the primary pages):
+| Source | Gives | Licence |
+|---|---|---|
+| TotalSegmentator `abdominal_muscles` (running now), `headneck_muscles`, `head_muscles` | pectoralis major, rectus abdominis, obliques, latissimus, psoas major, erector spinae; sternocleidomastoid, scalenes, platysma, levator scapulae; masseter, temporalis, pterygoids | open tasks (checked in its source) |
+| **MuscleMap v1.4** whole-body model (Zenodo 21929873, 2026-08-16; class list checked: 113 labels) | thigh: rectus femoris, vastus lateralis/medialis/intermedius, biceps femoris long/short, semitendinosus, semimembranosus, adductor magnus/longus/brevis, gracilis, sartorius; hip: TFL, piriformis, pectineus, obturators, gemelli+quadratus femoris, iliacus, glutei; leg: gastrocnemius medial/lateral, soleus, tibialis anterior/posterior, peroneus longus, FHL, EDL/EHL, FDL, popliteus, plantaris; neck/back: splenius, semispinalis, multifidus, rhomboid, latissimus, quadratus lumborum | MIT (checked). Trained on MRI and CT; 2D slices; no published CT accuracy |
+| Visible Human lower-limb labels (Andreassen et al. 2023) | 38 muscles per side, pelvis to ankle, 2 people, with CT | CC BY 4.0 (from the report; to check on download) |
+| BodyParts3D / Z-Anatomy atlas | every muscle as a mesh, one body | CC BY 4.0 / CC BY-SA 4.0 |
+Still without an open voxel source: biceps brachii, brachialis, forearm muscles, diaphragm, transversus abdominis.
+
+**Plan.**
+- **M1 smoke (small GPU, about 20 scans with thighs and legs, plus the Visible Human CT):** run MuscleMap on the CT,
+  cut to the labels_v1 crop. Gates, all automatic: (a) each MuscleMap muscle lies inside its TotalSegmentator group
+  (vastus and rectus femoris inside `quadriceps_femoris`, hamstrings inside `thigh_posterior_compartment`, adductors and
+  gracilis inside `thigh_medial_compartment`, everything inside `tissue_types` muscle) - share of voxels inside; (b)
+  Dice per muscle against the Visible Human labels; (c) slice-to-slice jumps (it is a 2D model). Pictures of a few thighs
+  and calves for the user.
+- **M2 (only if M1 passes; cost table first):** MuscleMap on every scan with pelvis, thigh or leg. Merge: inside a
+  TotalSegmentator group, the group is the boundary and MuscleMap splits it; where TotalSegmentator has no group (calf,
+  shin) MuscleMap labels the `tissue_types` muscle; disagreements stay "muscle, group not given" (set-valued, 14.15).
+- **M3:** label tree rebuilt by H0's code (new names link to UBERON the same way).
+- **Later, for the arm and forearm:** atlas fit of BodyParts3D/Z-Anatomy per segment inside the muscle mask, or a
+  better source if one appears; until then those regions stay "muscle, group not given".
