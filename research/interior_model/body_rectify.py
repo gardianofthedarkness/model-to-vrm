@@ -91,9 +91,9 @@ def merge(L, body, fov, tissue, app, tsm, ids):
     out[hole] = 4                                      # cut (Otsu), so these voxels are dark = air (lungs it missed, gas); never a copied neighbour label
     notes['air_inside_body_ml'] = round(float(hole.sum()) * 3.375e-3, 1)
     free = (out > 0) & (out < 10)                       # body voxels with no named structure
-    fatHU = free & np.isin(out, [1, 2])
     out[free & (tissue == 1)] = 1; out[free & (tissue == 2)] = 2; out[free & (tissue == 3)] = MUSCLE
-    out[fatHU & (tissue == 0)] = 2                     # fat by brightness that TotalSegmentator does not call subcutaneous
+    # where tissue_types is silent (tissue == 0) fat keeps labels_v1's own split (under the skin / other); setting it all
+    # to "other" turned 0.2-2 L of fat under the skin into inner fat per scan (found in the B1 pictures: shoulders, legs)
     sign, mid = side_of(L, ids); notes['left_is_high_x'] = None if sign is None else bool(sign > 0)
     X = np.arange(L.shape[0])[:, None, None]
     left = (X > mid) if sign is not None and sign > 0 else (X < mid)

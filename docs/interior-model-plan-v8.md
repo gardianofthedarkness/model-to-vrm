@@ -738,6 +738,17 @@ colonography, same people both ways) can later teach the flag's effect.
 - **B0, local CPU:** joints and segment frames from labels on 20 scans of different kinds (trunk, arms up, arms down,
   pelvis only, head); pictures. Gate: frames look right by eye on all 20.
 - **B1, local CPU:** compartment maps on 10 scans; pictures. Gate: every compartment in the right place.
+- **Done 2026-11-29 (B2 run first, then B0 and B1 on the result).** labels_v2 for all 1,226 scans (private repo, `labels_v2/`):
+  body task replaces the old mask (table, pads and blankets out, median 271 ml); dark voxels inside the body = air (missed
+  lungs, up to 4.7 L); outside the field of view = unknown 255 (median 2.5 L); tissue_types, appendicular_bones and
+  thigh_shoulder_muscles merged per side; where tissue_types is silent the fat keeps labels_v1's split (an earlier rule
+  moved a median 1.0 L per scan of fat under the skin into inner fat; caught in the B1 pictures, patched); stray
+  fragments to their neighbour; a skull with no C1 is kept only if it holds the brain (11 head-only scans).
+  B0 frames on all scans: 13 thin slab scans get none; hip sphere radius median 23.8 mm. B1: `body_compartments.py`, 49
+  compartments; gas joins the lung, airway or gut it touches (voxel by voxel to the nearest), room air at the skin edge
+  -> outside; muscle with no named group = set-valued `muscle_any`. 10 scans checked by eye: every compartment in place.
+  Gaps: breast needs the open `breasts` task (not run); calf, forearm and front-of-upper-arm muscles have no label in
+  any TotalSegmentator task; limbs are scarce (hand bones > 5 ml in 47 scans, forearm 63, shank 17, foot 6).
 - **B2, Colab GPU:** pseudo-labelling job (4 TotalSegmentator tasks at 3 mm over about 1,330 CTs). Cost table first.
 - **B3, small GPU:** smoke run on a few hundred scans: autoencoder gate per compartment, then a short generator.
   Partial-data check: train with and without the pelvis-only scans; the other regions must not drop.
