@@ -66,3 +66,7 @@ nb = {'cells': [{'cell_type': t, 'metadata': {}, 'source': s.strip('\n').splitli
                    'accelerator': 'GPU', 'colab': {'provenance': []}}, 'nbformat': 4, 'nbformat_minor': 5}
 json.dump(nb, open(os.path.join(HERE, 'colab_runner.ipynb'), 'w', encoding='utf-8'), indent=1)
 print('wrote colab_runner.ipynb')
+# a second runner (its own Colab session, so two jobs can run at once): reads colab_jobs/next2.json
+nb2 = json.loads(json.dumps(nb).replace("PRESET = 'next'", "PRESET = 'next2'"))
+json.dump(nb2, open(os.path.join(HERE, 'colab_runner2.ipynb'), 'w', encoding='utf-8'), indent=1)
+print('wrote colab_runner2.ipynb')
