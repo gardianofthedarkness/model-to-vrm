@@ -5,7 +5,8 @@
 Per scan: the CT from the private copy -> `mm_segment` (its own defaults except overlap 75 % and memory-safe chunks, as
 its README recommends for whole-body images) -> labels cut to the labels_v1 crop (same crop as ts_tasks_job) -> npz
 (uint16, MuscleMap's own label values). Records seconds per scan and the model's JSON sidecar.
-env: CASES (comma list), OUT (default musclemap_smoke), PAR (scans at once, default 1)"""
+env: CASES (comma list), OUT (default musclemap_smoke), OVERLAP (sliding-window overlap %, default 75),
+     ZCROP=1 (only the slices from the top of the lumbar spine to the feet)"""
 import os, sys, json, time, zipfile, csv, subprocess, shutil, numpy as np
 t0 = time.time()
 def log(*a): print('MM %5.0fs' % (time.time() - t0), *a, flush=True)
@@ -31,13 +32,26 @@ def one(c, G):
     m = json.load(open(os.path.join(G['snap'], 'codes_v1', c + '.json'))); lo = np.array(m['crop_lo']); hi = lo + np.array(m['crop_shape'])
     d = os.path.abspath(os.path.join('tmp', c)); os.makedirs(d, exist_ok=True); p = os.path.join(d, 'ct.nii.gz')
     open(p, 'wb').write(G['Z'].read(G['pre'][c] + 'ct.nii.gz'))
+    img = nib.load(p); full = img.shape[:3]; z0, z1 = 0, full[2]
+    if os.environ.get('ZCROP') == '1':
+        # only the slices from the top of the lumbar spine down to the feet (the muscles this run is for), from the
+        # scan's own labels_v2; the labels grid is the CT grid shifted by crop_lo
+        from huggingface_hub import hf_hub_download
+        L = np.load(hf_hub_download(G['repo'], 'labels_v2/%s.npz' % c, repo_type='dataset', local_dir='tmp'))['labels']
+        keep = np.isin(L, G['zcrop_ids'])
+        zs = np.where(keep.any((0, 1)))[0]
+        if len(zs) == 0: return dict(skipped='no lumbar, pelvis or leg structures')
+        z0, z1 = int(lo[2] + zs[0]), int(min(full[2], lo[2] + zs[-1] + 1))
+        A = img.affine.copy(); A[:3, 3] = A[:3, 3] + A[:3, 2] * z0
+        nib.save(nib.Nifti1Image(np.asanyarray(img.dataobj)[:, :, z0:z1], A, img.header), p)
     t1 = time.time()
-    r = subprocess.run([MM, '-i', p, '-o', d, '-v', '1.4', '-s', '75', '-c', 'auto'], capture_output=True, text=True,
+    r = subprocess.run([MM, '-i', p, '-o', d, '-v', '1.4', '-s', os.environ.get('OVERLAP', '75'), '-c', 'auto'], capture_output=True, text=True,
                        env=dict(os.environ, MPLBACKEND='Agg'))   # Colab's inline plotting backend does not exist in MuscleMap's environment
     secs = time.time() - t1
     out = [f for f in os.listdir(d) if f.endswith('_dseg.nii.gz')]
     if not out: return dict(error='no output: ' + (r.stderr or r.stdout)[-400:])
-    S = np.asanyarray(nib.load(os.path.join(d, out[0])).dataobj).astype(np.uint16)
+    S0 = np.asanyarray(nib.load(os.path.join(d, out[0])).dataobj).astype(np.uint16)
+    S = np.zeros(full, np.uint16); S[:, :, z0:z0 + S0.shape[2]] = S0
     pad = [(0, max(0, h - n)) for h, n in zip(hi, S.shape)]
     if any(q[1] for q in pad): S = np.pad(S, pad)
     S = S[tuple(slice(x, y) for x, y in zip(lo, hi))]
@@ -58,7 +72,9 @@ if __name__ == '__main__':
     cases = [c for c in os.environ['CASES'].split(',') if c in pre]
     snap = snapshot_download(repo, repo_type='dataset', allow_patterns=['codes_v1/%s.json' % c for c in cases])
     out = os.path.abspath(OUT); os.makedirs(out, exist_ok=True)
-    G = dict(Z=Z, pre=pre, snap=snap, out=out); stats = {}
+    ids = json.load(open(hf_hub_download(repo, 'labels_v2/label_ids_v2.json', repo_type='dataset')))['ids']
+    zc = [v for k, v in ids.items() if k.startswith(('vertebrae_L', 'vertebrae_S', 'sacrum', 'hip_', 'femur', 'patella', 'tibia', 'fibula', 'tarsal', 'metatarsal', 'phalanges_feet'))]
+    G = dict(Z=Z, pre=pre, snap=snap, out=out, repo=repo, zcrop_ids=zc); stats = {}
     for k, c in enumerate(cases, 1):
         try: stats[c] = one(c, G)
         except Exception as e: stats[c] = dict(error='%s %s' % (type(e).__name__, str(e)[:300]))
