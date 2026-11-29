@@ -1,0 +1,64 @@
+"""E3 (plan v8 14.19): automatic feasibility filter for teacher muscle labels, adapted from SuperMimic's motion filter.
+A muscle label in one scan is flagged when
+  side     most of it lies on the other side of the spine's midline
+  outside  most of it is not muscle in labels_v2 (named muscle or tissue_types skeletal muscle)
+  pieces   its largest connected piece holds less than half of it
+  volume   its log volume is further than VOL_MAD robust deviations (median absolute deviation, scaled to a standard
+           deviation) from the median of the same muscle over all scans; skipped where the muscle touches the scan's
+           edge or its unknown region (cut muscles are small for a real reason)
+Majority rules need no tuning; VOL_MAD is the one chosen number (docs/hardcoded-numbers.md).
+args: <labels_v2 dir> <teacher dir (npz 'labels')> <teacher class json> <out json>"""
+import os, sys, json, numpy as np
+from scipy import ndimage as ndi
+VOL_MAD = 3.0
+
+def per_scan(L, M, classes, ids):
+    mus = np.isin(L, [v for k, v in ids.items() if any(w in k for w in ('femoris', 'gluteus', 'iliopsoas', 'autochthon', 'deltoid', 'spinatus',
+                  'subscapularis', 'trapezius', 'sartorius', 'thigh_', 'triceps', 'teres', 'serratus', 'pectoralis', 'coracobrach'))] + [6])
+    sp = np.isin(L, [v for k, v in ids.items() if k.startswith('vertebrae') or k == 'sacrum'])
+    mid = np.argwhere(sp)[:, 0].mean() if sp.sum() > 100 else L.shape[0] / 2
+    left = (np.arange(L.shape[0]) < mid)[:, None, None]
+    unk = ndi.binary_dilation(L == 255)
+    out = {}
+    for c in classes:
+        m = M == c['value']; n = int(m.sum())
+        if n < 50 or c['anatomy'] in ('femur', 'tibia', 'fibula', 'patella', 'ilium', 'sacrum'): continue
+        r = dict(ml=n * 3.375e-3)
+        if c['side'] in ('left', 'right'): r['side'] = float((m & (left if c['side'] == 'left' else ~left)).sum()) / n
+        r['muscle'] = float((m & mus).sum()) / n
+        lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
+        r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any())
+        out['%s|%s' % (c['anatomy'], c['side'])] = r
+    return out
+
+if __name__ == '__main__':
+    lv2, td, cj, outf = sys.argv[1:5]
+    ids = json.load(open(os.path.join(lv2, 'label_ids_v2.json')))['ids']; classes = json.load(open(cj))['labels']
+    R = {}
+    for f in sorted(os.listdir(td)):
+        if not f.endswith('.npz'): continue
+        c = f[:-4]; R[c] = per_scan(np.load(os.path.join(lv2, f))['labels'], np.load(os.path.join(td, f))['labels'], classes, ids)
+    # volume rule: robust spread of each muscle (both sides pooled) over uncut instances
+    vols = {}
+    for c, d in R.items():
+        for k, r in d.items():
+            if not r['cut']: vols.setdefault(k.split('|')[0], []).append(np.log(r['ml']))
+    stat = {a: (float(np.median(v)), 1.4826 * float(np.median(np.abs(np.array(v) - np.median(v)))) or 1e-6) for a, v in vols.items() if len(v) >= 5}
+    flags = {}; count = {'side': 0, 'outside': 0, 'pieces': 0, 'volume': 0}; total = 0
+    for c, d in R.items():
+        for k, r in d.items():
+            total += 1; f = []
+            if r.get('side', 1) < 0.5: f.append('side')
+            if r['muscle'] < 0.5: f.append('outside')
+            if r['largest'] < 0.5: f.append('pieces')
+            a = k.split('|')[0]
+            if not r['cut'] and a in stat and abs(np.log(r['ml']) - stat[a][0]) > VOL_MAD * stat[a][1]: f.append('volume')
+            for x in f: count[x] += 1
+            if f: flags.setdefault(c, {})[k] = dict(f=f, **{x: round(y, 3) if isinstance(y, float) else y for x, y in r.items()})
+    n_flag = sum(len(v) for v in flags.values())
+    by_muscle = {}
+    for c, d in flags.items():
+        for k in d: by_muscle[k.split('|')[0]] = by_muscle.get(k.split('|')[0], 0) + 1
+    json.dump(dict(total=total, flagged=n_flag, by_rule=count, by_muscle=by_muscle, flags=flags), open(outf, 'w'), indent=1)
+    print('muscle labels', total, '| flagged', n_flag, '(%.1f %%)' % (100 * n_flag / max(total, 1)), '| by rule', count)
+    print('most flagged:', sorted(by_muscle.items(), key=lambda kv: -kv[1])[:12])
