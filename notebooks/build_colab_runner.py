@@ -28,7 +28,8 @@ if PRESET:
 ('code', '''
 # ---- setup: GPU, packages, token (from Colab Secrets only), code version
 import os, subprocess, sys, json, time, urllib.request
-print(subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader'], capture_output=True, text=True).stdout or 'NO GPU: set Runtime -> Change runtime type')
+import shutil
+print(subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader'], capture_output=True, text=True).stdout if shutil.which('nvidia-smi') else 'CPU runtime (no GPU): fine for CPU jobs; for GPU jobs set Runtime -> Change runtime type')
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'huggingface_hub>=1.0', 'hf_xet', 'scikit-image', 'scipy', 'SimpleITK', 'nibabel'], check=True)
 from google.colab import userdata
 os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN')
