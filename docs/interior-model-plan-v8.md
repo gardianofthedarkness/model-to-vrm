@@ -673,3 +673,18 @@ and the exposed parts (face, neck, hands) still show the body directly. Planned 
 - **Known gap:** CT and MRI people lie on their backs, so soft tissue under gravity (bust, belly) is shaped lying down.
   Cloth can be draped standing, but the flesh under it is not. Small for the head, large for the trunk; the full-body
   stage needs a pose or gravity input, or standing-scan data.
+
+### 14.15 Rule for the full-body architecture: any partial dataset can be added (user, 2026-11-28)
+
+The full-body stage starts after MARROW-1.2-head. Body data is patchy: the trunk is well covered, limbs are scarce, and
+some sets cover one region (a hand CT set) or label only a few structures. **Every architecture choice must let such a
+set be added as training data without hurting the rest.** Concretely:
+- **Field of view:** outside a scan's coverage is unknown (255), never background, and carries no loss (as the head
+  stage already does).
+- **Partial label sets:** a set that labels only some compartments gets loss only on those. Its other tissue counts as
+  "none of my labelled classes" (a set-valued target), not as a named class it never labelled.
+- **Partial shells:** the shell condition works on a body piece; a hand-only scan trains the hand tokens at their place in
+  the body frame (placed per bone segment, 14.11), with the rest of the body unknown.
+- **Balance:** source and region tokens plus sampling weights, so a small set neither dominates nor vanishes.
+- **Gate:** adding a set must not lower scores on the untouched test sets (before/after check on each region).
+- **Cleaning per source** as needed (as clean_air did for PDDCA air).
