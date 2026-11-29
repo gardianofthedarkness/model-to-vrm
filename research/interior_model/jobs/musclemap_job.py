@@ -10,18 +10,21 @@ import os, sys, json, time, zipfile, csv, subprocess, shutil, numpy as np
 t0 = time.time()
 def log(*a): print('MM %5.0fs' % (time.time() - t0), *a, flush=True)
 
+MM = os.path.abspath('mmenv/bin/mm_segment')
+
 def install():
-    if shutil.which('mm_segment'): return
+    """MuscleMap in its own environment exactly as its README asks (Python 3.11, its pinned requirements): with newer
+    MONAI/numpy its inverse transform fails (first smoke run). uv makes the environment; the Linux torch 2.4.1 wheel
+    includes CUDA."""
+    if os.path.exists(MM): return
     if not os.path.exists('MuscleMap'):
         subprocess.run(['git', 'clone', '--depth', '1', 'https://github.com/MuscleMap/MuscleMap'], check=True)
-    # keep Colab's CUDA torch: install MuscleMap's own requirements without replacing torch
-    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-e', 'MuscleMap', '--no-deps'], check=True)
-    req = os.path.join('MuscleMap', 'requirements.txt')
-    if os.path.exists(req):
-        # its pins (numpy 1.24, torch 2.4.1) do not install on Colab's Python: same packages unpinned, Colab's CUDA torch kept, no GUI toolkit
-        pk = [l.split('==')[0].strip() for l in open(req) if l.strip() and not l.startswith('#')
-              and not l.lower().startswith(('torch', 'torchvision', 'torchaudio', 'customtkinter'))]
-        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q'] + pk, check=False)
+    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'uv'], check=True)
+    subprocess.run(['uv', 'venv', '-q', '-p', '3.11', 'mmenv'], check=True)
+    py = os.path.abspath('mmenv/bin/python')
+    subprocess.run(['uv', 'pip', 'install', '-q', '-p', py, '-e', 'MuscleMap'], check=True)
+    r = subprocess.run([py, '-c', 'import torch; print(torch.__version__, torch.cuda.is_available())'], capture_output=True, text=True)
+    log('MuscleMap env: torch', r.stdout.strip(), r.stderr.strip()[-200:])
 
 def one(c, G):
     import nibabel as nib
@@ -29,7 +32,7 @@ def one(c, G):
     d = os.path.abspath(os.path.join('tmp', c)); os.makedirs(d, exist_ok=True); p = os.path.join(d, 'ct.nii.gz')
     open(p, 'wb').write(G['Z'].read(G['pre'][c] + 'ct.nii.gz'))
     t1 = time.time()
-    r = subprocess.run(['mm_segment', '-i', p, '-o', d, '-v', '1.4', '-s', '75', '-c', 'auto'], capture_output=True, text=True)
+    r = subprocess.run([MM, '-i', p, '-o', d, '-v', '1.4', '-s', '75', '-c', 'auto'], capture_output=True, text=True)
     secs = time.time() - t1
     out = [f for f in os.listdir(d) if f.endswith('_dseg.nii.gz')]
     if not out: return dict(error='no output: ' + (r.stderr or r.stdout)[-400:])
@@ -59,7 +62,9 @@ if __name__ == '__main__':
         try: stats[c] = one(c, G)
         except Exception as e: stats[c] = dict(error='%s %s' % (type(e).__name__, str(e)[:300]))
         log(k, '/', len(cases), c, json.dumps({x: y for x, y in stats[c].items() if x != 'sidecar'}))
-        if k == 1: log('sidecar', json.dumps(stats[c].get('sidecar', {}))[:600])
+        if k == 1:
+            log('sidecar', json.dumps(stats[c].get('sidecar', {}))[:600])
+            if 'error' in stats[c]: log('first scan failed: stopping (setup problem, not a scan problem)'); break
     json.dump(stats, open(os.path.join(out, 'stats.json'), 'w'), indent=1)
     api.upload_folder(folder_path=out, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='MuscleMap v1.4 on %d scans' % len(stats))
     secs = [v['seconds'] for v in stats.values() if 'seconds' in v]
