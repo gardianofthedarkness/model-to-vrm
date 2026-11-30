@@ -887,5 +887,14 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   base muscle) and quadratus lumborum (29): deep muscles that tissue_types does not call muscle even at native
   resolution, while their CT brightness is muscle. So "outside" must be judged by CT brightness (share of voxels in
   muscle HU), not by the base labels; the base labels are the weaker side for deep muscles.
+- Teachers done (2026-11-30): `abdominal_muscles` on 312 trunk scans, `breasts` on all 928 chest scans, CT's own grid
+  (Colab A100 to its time limit, the rest on HF Jobs: long scans need >30 GB RAM for abdominal_muscles, so a100-large).
+  `teacher_merge.py` -> labels_v2t (private repo `labels_v2t/`, 1,226 scans, 0 failed; ids 188-207 added). Rule: a teacher
+  muscle takes unnamed muscle, lean, or its own parent (erector spinae and transversospinalis inside autochthon, psoas
+  major inside iliopsoas), never fat; breast takes fat and lean. Checked on CT (2 scans): where the teacher lies on
+  subcutaneous fat the median is -50 HU (fat or the edge of a thin sheet), on muscle +25 HU, so fat stays fat. Share of the
+  teacher's mask kept, median (10th percentile): quadratus lumborum 0.94 (0.82, 244 scans), psoas major 0.98 (0.93),
+  erector spinae 0.98 (0.94), latissimus 0.72 (0.51: thin sheet over fat), breast 0.98 (0.90). Scans without a teacher
+  keep the coarse label; notes.json lists each scan's teachers so training treats the missing names as unknown.
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
