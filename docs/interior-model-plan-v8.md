@@ -881,5 +881,11 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   centre; MuscleMap and TotalSegmentator agree on sides) - sides are now judged against the base labels' own left/right
   structures. The outside-muscle flags (obturator internus 38, quadratus lumborum 30) are judged against labels_v2, whose
   muscle class is degraded by the 3 mm input (E7): rerun after B2 v2. Volume flags to be inspected on pictures then.
+- E3 rerun on native labels_v2 (2026-11-30): 157 flagged (12.2 %): side 2, outside 83, volume 79, pieces 0. Both side
+  flags are in s0783 (a single left leg): labels_v2 itself is inconsistent there (gluteus_maximus_right and tibia_right
+  inside the left calf), MuscleMap is right. Outside flags are still obturator internus (36, typically 40-50 % inside
+  base muscle) and quadratus lumborum (29): deep muscles that tissue_types does not call muscle even at native
+  resolution, while their CT brightness is muscle. So "outside" must be judged by CT brightness (share of voxels in
+  muscle HU), not by the base labels; the base labels are the weaker side for deep muscles.
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
