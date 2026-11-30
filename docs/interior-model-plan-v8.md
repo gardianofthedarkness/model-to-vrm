@@ -863,5 +863,18 @@ minimus/medius border, and small deep muscles (quadratus lumborum 18 %, obturato
 | E4 | fast student labeller (a learned stand-in for the slow teachers) | a 3D network trained on teacher labels from 25/50/100/200 scans, scored against the teacher on held-out scans per muscle; seconds per scan | whether the teachers run on a subset and the student labels the rest, and how many teacher scans |
 | E5 | hard-example sampling (SuperMimic's return-based resets, adapted) | student trained with uniform vs loss-weighted scan sampling, same steps; held-out score | sampling rule for the generator |
 | E6 | does the label filter help | student trained on filtered vs unfiltered teacher labels; held-out score on filter-clean scans | keep the filter or not |
-Teacher labels for E4 (about 200 trunk scans, about 200 leg scans) are the subsets of options 1-2. GPU: small cards for
+Teacher labels for E4 (about 200 trunk scans, about 200 leg scans) are the subsets of options 1-2.
+
+**E1 and E7 results (2026-11-29).** Judge: share of a label's voxels in muscle brightness (-29..150 HU, the Alberta
+body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 mm pre-shrink vs the CT's own 1.5 mm.
+- E1 trunk muscles (abdominal_muscles, 15 scans): 1.5 mm better in 21 of 22 muscles (median +1.5 points; latissimus +3-5,
+  rectus abdominis +4). Speed: A100 4 at once about 24 s/scan, L4 2 at once about 55 s/scan; same cost per scan.
+- E7 base tasks (16 scans): tissue_types skeletal muscle 90.3 -> 94.7 % muscle-brightness (fat inside 9.1 -> 5.1 %);
+  subcutaneous fat 91.2 -> 95.2 %; torso fat 88.5 -> 94.5 %; thigh_shoulder_muscles better in 17 of 18 (deltoid
+  93.6 -> 97.9, trapezius 89.5 -> 93.1). T4, 4 at once: about 26 s/scan for both tasks.
+- Consequence: the 3 mm pre-shrink chosen for B2 (plan 14.16) degraded labels_v2. All TotalSegmentator tasks are rerun
+  on the CT's own grid (B2 v2), then the merge, frames, brightness and tree are redone. Quadratus lumborum: both teacher
+  models put it where labels_v2 mostly says not muscle, while its brightness is 90 % muscle: a labels_v2 gap expected to
+  close with B2 v2.
+ GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.

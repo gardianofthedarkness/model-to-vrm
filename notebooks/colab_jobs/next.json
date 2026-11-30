@@ -1,3 +1,1 @@
-{"note": "E7 judge (plan v8 14.19): CT brightness inside tissue_types and thigh_shoulder_muscles labels from 3 mm vs 1.5 mm input, same 16 scans",
- "job": "label_hu_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
- "env": {"OUT": "e7_hu", "LABELS": "ts_tasks_v1/tissue_types,ts_tasks_native/tissue_types,ts_tasks_v1/thigh_shoulder_muscles,ts_tasks_native/thigh_shoulder_muscles"}}
+{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
