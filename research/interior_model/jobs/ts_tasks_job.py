@@ -109,7 +109,8 @@ if __name__ == '__main__':
         if os.environ.get('LIMIT'): cases = cases[:int(os.environ['LIMIT'])]
     files = api.list_repo_files(repo, repo_type='dataset')
     have = {t: {f.rsplit('/', 1)[-1][:-4] for f in files if f.startswith('%s/%s/' % (OUT, t)) and f.endswith('.npz')} for t in TASKS}
-    only = {t: set(os.environ['CASES_' + t].split(',')) for t in TASKS if os.environ.get('CASES_' + t)}   # optional scan list per task
+    env_ci = {k.upper(): v for k, v in os.environ.items()}   # names may arrive upper-cased (set from Windows)
+    only = {t: set(env_ci['CASES_' + t.upper()].split(',')) for t in TASKS if env_ci.get('CASES_' + t.upper())}   # optional scan list per task
     todo = [(c, [t for t in TASKS if c not in have[t] and (t not in only or c in only[t])]) for c in cases]; todo = [x for x in todo if x[1]]     # resume per task
     log(len(cases), 'scans,', len(cases) - len(todo), 'complete already;', sum(len(x[1]) for x in todo), 'task runs to do; res', RES, 'par', PAR)
     snap = snapshot_download(repo, repo_type='dataset', allow_patterns=['codes_v1/%s.json' % c for c, _ in todo])
