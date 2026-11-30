@@ -1,1 +1,3 @@
-{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{"note": "B2 v2 (plan v8 14.19): body, tissue_types, appendicular_bones, thigh_shoulder_muscles from the CT's own 1.5 mm grid (E7: clearly better than the 3 mm pre-shrink) on all adult TotalSegmentator scans; A100, 6 at once; resumes (user go 2026-11-29, A100)",
+ "job": "ts_tasks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main",
+ "env": {"TASKS": "body,tissue_types,appendicular_bones,thigh_shoulder_muscles", "SHARD": "0/1", "RES": "native", "PAR": "6", "OUT": "ts_tasks_native", "UPLOAD_EVERY": "50"}}
