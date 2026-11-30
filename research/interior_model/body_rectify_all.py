@@ -6,7 +6,7 @@ import os, sys, json, time, shutil, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, r'E:\code\model-to-vrm\model_to_vrm\common')
 from concurrent.futures import ProcessPoolExecutor
-REPO = 'gardianofthedarkness/totalsegmentator-ct-v201'; SRC = 'ts_tasks_v1'
+REPO = 'gardianofthedarkness/totalsegmentator-ct-v201'; SRC = os.environ.get('MERGE_SRC', 'ts_tasks_native')   # ts_tasks_v1 = the 3 mm pre-shrink run (superseded, plan v8 14.19)
 TASKS = (('body', 'labels'), ('fov', 'fov'), ('tissue_types', 'labels'), ('appendicular_bones', 'labels'), ('thigh_shoulder_muscles', 'labels'))
 
 def one(args):
