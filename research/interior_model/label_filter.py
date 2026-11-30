@@ -1,18 +1,21 @@
 """E3 (plan v8 14.19): automatic feasibility filter for teacher muscle labels, adapted from SuperMimic's motion filter.
 A muscle label in one scan is flagged when
   side     most of its overlap with the base labels' sided structures is with the other side
-  outside  most of it is not muscle in labels_v2 (named muscle or tissue_types skeletal muscle)
+  outside  most of its voxels are not muscle-bright on the CT (MUSCLE_HU, the standard skeletal-muscle window);
+           first judged against labels_v2's muscle classes, but tissue_types misses deep muscles (obturator internus,
+           quadratus lumborum: 40-50 % inside base muscle, ~90 % muscle-bright), so the CT itself is the judge
   pieces   its largest connected piece holds less than half of it
   volume   its log volume is further than VOL_MAD robust deviations (median absolute deviation, scaled to a standard
            deviation) from the median of the same muscle over all scans; skipped where the muscle touches the scan's
            edge or its unknown region (cut muscles are small for a real reason)
-Majority rules need no tuning; VOL_MAD is the one chosen number (docs/hardcoded-numbers.md).
-args: <labels_v2 dir> <teacher dir (npz 'labels')> <teacher class json> <out json>"""
+Majority rules need no tuning; VOL_MAD and MUSCLE_HU are the chosen numbers (docs/hardcoded-numbers.md).
+args: <labels_v2 dir> <teacher dir (npz 'labels')> <teacher class json> <out json>   (CT read remotely, ct_remote.py)"""
 import os, sys, json, numpy as np
 from scipy import ndimage as ndi
 VOL_MAD = 3.0
+MUSCLE_HU = (-29, 150)    # skeletal muscle window of CT body-composition work (Mitsiopoulos 1998; Alberta protocol)
 
-def per_scan(L, M, classes, ids):
+def per_scan(L, M, classes, ids, CT=None):
     mus = np.isin(L, [v for k, v in ids.items() if any(w in k for w in ('femoris', 'gluteus', 'iliopsoas', 'autochthon', 'deltoid', 'spinatus',
                   'subscapularis', 'trapezius', 'sartorius', 'thigh_', 'triceps', 'teres', 'serratus', 'pectoralis', 'coracobrach'))] + [6])
     # sides are judged against the base labels' own left/right structures (a scan without a spine has no midline;
@@ -28,18 +31,21 @@ def per_scan(L, M, classes, ids):
             a, b = int((m & lv).sum()), int((m & rv).sum())
             if a + b >= 50: r['side'] = (a if c['side'] == 'left' else b) / (a + b)   # share of its sided overlap on its own side
         r['muscle'] = float((m & mus).sum()) / n
+        if CT is not None: r['bright'] = float(((CT[m] >= MUSCLE_HU[0]) & (CT[m] <= MUSCLE_HU[1])).mean())
         lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
         r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any())
         out['%s|%s' % (c['anatomy'], c['side'])] = r
     return out
 
 if __name__ == '__main__':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from ct_remote import ct
     lv2, td, cj, outf = sys.argv[1:5]
     ids = json.load(open(os.path.join(lv2, 'label_ids_v2.json')))['ids']; classes = json.load(open(cj))['labels']
     R = {}
     for f in sorted(os.listdir(td)):
         if not f.endswith('.npz'): continue
-        c = f[:-4]; R[c] = per_scan(np.load(os.path.join(lv2, f))['labels'], np.load(os.path.join(td, f))['labels'], classes, ids)
+        c = f[:-4]; CT = ct(c, os.path.join(os.path.dirname(outf), '_ct_tmp'))
+        R[c] = per_scan(np.load(os.path.join(lv2, f))['labels'], np.load(os.path.join(td, f))['labels'], classes, ids, CT); print(c, flush=True)
     # volume rule: robust spread of each muscle (both sides pooled) over uncut instances
     vols = {}
     for c, d in R.items():
@@ -51,7 +57,7 @@ if __name__ == '__main__':
         for k, r in d.items():
             total += 1; f = []
             if r.get('side', 1) < 0.5: f.append('side')
-            if r['muscle'] < 0.5: f.append('outside')
+            if r.get('bright', r['muscle']) < 0.5: f.append('outside')
             if r['largest'] < 0.5: f.append('pieces')
             a = k.split('|')[0]
             if not r['cut'] and a in stat and abs(np.log(r['ml']) - stat[a][0]) > VOL_MAD * stat[a][1]: f.append('volume')
