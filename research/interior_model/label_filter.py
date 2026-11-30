@@ -1,6 +1,6 @@
 """E3 (plan v8 14.19): automatic feasibility filter for teacher muscle labels, adapted from SuperMimic's motion filter.
 A muscle label in one scan is flagged when
-  side     most of it lies on the other side of the spine's midline
+  side     most of its overlap with the base labels' sided structures is with the other side
   outside  most of it is not muscle in labels_v2 (named muscle or tissue_types skeletal muscle)
   pieces   its largest connected piece holds less than half of it
   volume   its log volume is further than VOL_MAD robust deviations (median absolute deviation, scaled to a standard
@@ -15,16 +15,18 @@ VOL_MAD = 3.0
 def per_scan(L, M, classes, ids):
     mus = np.isin(L, [v for k, v in ids.items() if any(w in k for w in ('femoris', 'gluteus', 'iliopsoas', 'autochthon', 'deltoid', 'spinatus',
                   'subscapularis', 'trapezius', 'sartorius', 'thigh_', 'triceps', 'teres', 'serratus', 'pectoralis', 'coracobrach'))] + [6])
-    sp = np.isin(L, [v for k, v in ids.items() if k.startswith('vertebrae') or k == 'sacrum'])
-    mid = np.argwhere(sp)[:, 0].mean() if sp.sum() > 100 else L.shape[0] / 2
-    left = (np.arange(L.shape[0]) < mid)[:, None, None]
+    # sides are judged against the base labels' own left/right structures (a scan without a spine has no midline;
+    # the first version guessed the image centre and flagged correct labels in two scans)
+    lv = np.isin(L, [v for k, v in ids.items() if k.endswith('_left')]); rv = np.isin(L, [v for k, v in ids.items() if k.endswith('_right')])
     unk = ndi.binary_dilation(L == 255)
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
         if n < 50 or c['anatomy'] in ('femur', 'tibia', 'fibula', 'patella', 'ilium', 'sacrum'): continue
         r = dict(ml=n * 3.375e-3)
-        if c['side'] in ('left', 'right'): r['side'] = float((m & (left if c['side'] == 'left' else ~left)).sum()) / n
+        if c['side'] in ('left', 'right'):
+            a, b = int((m & lv).sum()), int((m & rv).sum())
+            if a + b >= 50: r['side'] = (a if c['side'] == 'left' else b) / (a + b)   # share of its sided overlap on its own side
         r['muscle'] = float((m & mus).sum()) / n
         lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
         r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any())

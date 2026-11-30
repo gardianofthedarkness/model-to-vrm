@@ -226,3 +226,4 @@ Files with no violation at all: loose_vote.py, contacts_combine.py, contacts_spl
 - pipeline.py:38-39 still runs the MHR fit and stick skeleton; kp_frames.py exists to replace it but is not a pipeline step.
 - pipeline.py:41, 70: the step marker `tex_a315.npz` is tied to the 8-view / 45-degree choice in body_views.py:20.
 - `research/interior_model/body_frames.py` CONTACT_VOX = 3 (voxels, 4.5 mm at 1.5 mm): the band of a long bone's surface, beyond its closest approach to the partner bone, used as the joint's contact zone for the sphere fit. Checked on 19 scans in B0 (2026-11-28): hip spheres 20-25 mm radius, matching femoral heads.
+| label_filter.py | VOL_MAD = 3.0 | a muscle label is flagged when its log volume lies more than 3 robust deviations (MAD scaled to a standard deviation) from the same muscle over all scans; muscles cut by the scan are skipped | E3, plan v8 14.19 |

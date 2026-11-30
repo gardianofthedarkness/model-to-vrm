@@ -876,5 +876,10 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   on the CT's own grid (B2 v2), then the merge, frames, brightness and tree are redone. Quadratus lumborum: both teacher
   models put it where labels_v2 mostly says not muscle, while its brightness is 90 % muscle: a labels_v2 gap expected to
   close with B2 v2.
+- E3 first run (MuscleMap, 20 scans, 1,282 muscle labels): 181 flagged (14 %): side 24, outside muscle 93, volume 79,
+  pieces 0. All 24 side flags were filter errors (two scans without a usable spine: the midline guess was the image
+  centre; MuscleMap and TotalSegmentator agree on sides) - sides are now judged against the base labels' own left/right
+  structures. The outside-muscle flags (obturator internus 38, quadratus lumborum 30) are judged against labels_v2, whose
+  muscle class is degraded by the 3 mm input (E7): rerun after B2 v2. Volume flags to be inspected on pictures then.
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
