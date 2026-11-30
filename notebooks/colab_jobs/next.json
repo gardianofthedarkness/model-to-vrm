@@ -1,16 +1,1 @@
-{
- "note": "Teachers, remainder after the A100 runtime hit its time limit at 964/982: 13 abdominal_muscles + 32 breasts runs; T4 PAR 1 (A100/L4 unavailable: compute units)",
- "job": "ts_tasks_job.py",
- "repo_suffix": "totalsegmentator-ct-v201",
- "commit": "main",
- "env": {
-  "TASKS": "abdominal_muscles,breasts",
-  "CASES": "s0692,s0982,s1024,s1336,s1371,s1382,s1384,s1385,s1386,s1387,s1388,s1389,s1390,s1391,s1394,s1395,s1397,s1400,s1403,s1404,s1405,s1411,s1412,s1413,s1414,s1415,s1418,s1420,s1421,s1422,s1423,s1424,s1425,s1426,s1427,s1428",
-  "CASES_abdominal_muscles": "s0692,s0982,s1336,s1371,s1382,s1385,s1389,s1395,s1403,s1411,s1415,s1422,s1426",
-  "CASES_breasts": "s1024,s1371,s1382,s1384,s1386,s1387,s1388,s1389,s1390,s1391,s1394,s1395,s1397,s1400,s1403,s1404,s1405,s1411,s1412,s1413,s1414,s1415,s1418,s1420,s1421,s1422,s1423,s1424,s1425,s1426,s1427,s1428",
-  "RES": "native",
-  "PAR": "1",
-  "OUT": "ts_tasks_native",
-  "UPLOAD_EVERY": "10"
- }
-}
+{"note": "nothing queued (body data packing test done 2026-11-29; full ts_tasks run waits for the user's go)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
