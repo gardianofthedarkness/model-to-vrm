@@ -7,16 +7,16 @@ A muscle label in one scan is flagged when
   pieces   its largest connected piece holds less than half of it
   volume   its log volume is further than VOL_MAD robust deviations (median absolute deviation, scaled to a standard
            deviation) from the median of the same muscle over all scans; skipped where the muscle touches the scan's
-           edge or its unknown region (cut muscles are small for a real reason)
+           edge or its unknown region, or a bone in its slices leaves the scan (cut muscles are small for a real reason)
 Majority rules need no tuning; VOL_MAD and MUSCLE_HU are the chosen numbers (docs/hardcoded-numbers.md).
 args: <labels_v2 dir> <teacher dir (npz 'labels')> <teacher class json> <out json>   (CT read remotely, ct_remote.py)"""
 import os, sys, json, numpy as np
 from scipy import ndimage as ndi
 VOL_MAD = 3.0
 MUSCLE_HU = (-29, 150)    # skeletal muscle window of CT body-composition work (Mitsiopoulos 1998; Alberta protocol)
-EDGE_BAND, EDGE_WIDE = 4, 0.305   # measured by edge_band.py on labels_v2t (1226 scans), not chosen
+EDGE_BAND, EDGE_SLICES, EDGE_WIDE = 3, 1, 0.295   # measured by edge_band.py on labels_v2t (1226 scans), not chosen
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from edge_band import ends
+from edge_band import ends, width
 
 def per_scan(L, M, classes, ids, CT=None):
     mus = np.isin(L, [v for k, v in ids.items() if any(w in k for w in ('femoris', 'gluteus', 'iliopsoas', 'autochthon', 'deltoid', 'spinatus',
@@ -34,9 +34,10 @@ def per_scan(L, M, classes, ids, CT=None):
     # femur from slice 4), so a bone end counts as cut when it lies within EDGE_BAND slices of the edge AND ends on a
     # wide slice (a real end tapers); both measured on all scans by edge_band.py
     bz = []
-    for k, e0, e1, a0, a1 in ends(L, ids):
+    for k, e0, e1, p0, p1, z0, z1 in ends(L, ids):
+        a0, a1 = width(p0, EDGE_SLICES), width(p1, EDGE_SLICES)
         if (e0 <= EDGE_BAND and a0 >= EDGE_WIDE) or (e1 <= EDGE_BAND and a1 >= EDGE_WIDE) or e0 <= 0 or e1 <= 0:
-            bz.append((zlo + e0, zhi - e1))
+            bz.append((z0, z1))
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
