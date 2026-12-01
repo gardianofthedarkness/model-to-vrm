@@ -10,7 +10,7 @@
    is_a sets first (what the tissue is), largest first; then part_of sets (where it is) that still fit. A set that
    crosses one already kept is dropped and recorded. No per-label decisions.
 Writes label_tree.json: nodes (term, name, children, leaves), the label -> leaf map, unmatched labels, dropped sets.
-args: <label_ids_v2.json> <ts_snomed.csv> <uberon-basic.obo> <label_stats.json> <label_hu.json> <out json>"""
+args: <label_ids_v2.json> <ts_snomed.csv> <uberon.obo (the full release: uberon-basic drops the intersection_of lines that mark region-defined classes)> <label_stats.json> <label_hu.json> <out json>"""
 import sys, json, csv, re, collections
 
 TISSUE = {'subcutaneous fat': 'subcutaneous adipose tissue', 'other fat': 'adipose tissue', 'other lean': 'connective tissue',
@@ -112,12 +112,31 @@ def wu_palmer(T, a_terms, b_terms, depth, anc):
     return best
 
 def term_depth(T, rels=('isa', 'partof')):
+    """depth = longest path to a root. is_a + part_of has cycles; each strongly connected set of terms is one node (its
+    terms share a depth), so the depth is defined by the ontology alone, not by the order terms are asked for (a lazy
+    cache that broke cycles with a provisional 0 made the tree depend on Python's string hash seed: seeds 0-3 gave 4
+    different trees, one with 19 labels at the root; found 2026-11-30)"""
+    import numpy as np
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+    keys = sorted(T); ix = {k: i for i, k in enumerate(keys)}
+    E = [(ix[k], ix[p]) for k in keys for r in rels for p in T[k][r] if p in ix]          # child -> parent
+    G = csr_matrix((np.ones(len(E)), ([a for a, _ in E], [b for _, b in E])), shape=(len(keys), len(keys)))
+    nc, comp = connected_components(G, directed=True, connection='strong')
+    par = collections.defaultdict(set)
+    for a, b in E:
+        if comp[a] != comp[b]: par[comp[a]].add(comp[b])
     memo = {}
-    def d(k):
-        if k in memo: return memo[k]
-        memo[k] = 0; ps = sum((T[k][r] for r in rels), []); ps = [p for p in ps if p in T]
-        memo[k] = 1 + max((d(p) for p in ps), default=-1); return memo[k]
-    return d
+    def dc(c):
+        st = [c]
+        while st:
+            x = st[-1]
+            if x in memo: st.pop(); continue
+            todo = [q for q in par[x] if q not in memo]
+            if todo: st += todo; continue
+            memo[x] = 1 + max((memo[q] for q in par[x]), default=-1); st.pop()
+        return memo[c]
+    return lambda k: dc(comp[ix[k]])
 
 def lca_name(T, terms_list, anc, depth):
     common = set.intersection(*[set().union(*[anc[t] for t in ts]) for ts in terms_list]) if terms_list else set()
@@ -210,7 +229,7 @@ def build(labels, terms, hist, edges, spread, contact, T, untype=()):
     step = np.diff(np.unique(Di)).min() if len(np.unique(Di)) > 1 else 1.0
     D = np.clip(Di, 0, None) + np.clip(Dr, 0, None) * step / 2                 # region never outweighs one step of type
     np.fill_diagonal(D, 0)
-    root = to_tree(linkage(squareform(D, checks=False), 'average'))               # chosen by the fewest labels left at the root (average 10, weighted 11, complete 12, single 24)
+    root = to_tree(linkage(squareform(D, checks=False), 'complete'))              # chosen by the fewest labels left at the root, order-free depths (2026-11-30): labels_v2t (193 labels) complete 4, average 5, weighted 5, single 12; labels_v2 (173) complete 4, average 4, weighted 6, single 10
     med = lambda idx: round(float(np.average((edges[:-1] + edges[1:]) / 2, weights=P[idx].sum(0))))
     def walk(nd):
         if nd.is_leaf(): return dict(leaf=labels[nd.id], HU=med([nd.id]))
@@ -222,7 +241,7 @@ def build(labels, terms, hist, edges, spread, contact, T, untype=()):
     return walk(root), repairs, noise
 
 if __name__ == '__main__':
-    """args: <label_ids_v2.json> <ts_snomed.csv> <uberon-basic.obo> <label_stats.json> <label_hu.json> <out json>"""
+    """args: <label_ids_v2.json> <ts_snomed.csv> <uberon.obo (the full release: uberon-basic drops the intersection_of lines that mark region-defined classes)> <label_stats.json> <label_hu.json> <out json>"""
     import numpy as np
     idf, snf, obo, statf, huf, outf = sys.argv[1:7]
     J = json.load(open(idf)); ids, classes = J['ids'], J['classes']

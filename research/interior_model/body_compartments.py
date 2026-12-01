@@ -6,7 +6,8 @@ Every compartment is a union of named labels; nothing is measured or tuned here.
   * Partial labels (plan 14.15): skeletal muscle with no named group in this source (class 6) stays MUSCLE_ANY, a
     set-valued target meaning "one of the muscle compartments, group not given". Calf, forearm and upper-arm-front
     muscles have no label in TotalSegmentator, so in these scans they only exist as MUSCLE_ANY.
-Unknown (255) stays unknown. Breast needs TotalSegmentator's `breasts` task (not run yet): inside the fat classes for now.
+Unknown (255) stays unknown. Breast (TotalSegmentator `breasts`, labels_v2t) is its own fat compartment per side; the
+trunk teacher's muscles join their groups (erector spinae, transversospinalis, quadratus lumborum -> back; psoas -> iliopsoas).
 args: <labels_v2 dir> <out dir> <case,case,... | all> [workers]"""
 import os, sys, json, numpy as np
 from scipy import ndimage as ndi
@@ -24,14 +25,16 @@ GROUPS = [   # (group, {compartment: [label names or name prefixes]})
                 'mediastinum': ['heart', 'atrial_appendage', 'aorta', 'superior_vena_cava', 'brachiocephalic', 'pulmonary_vein', 'esophagus'],
                 'viscera': ['liver', 'spleen', 'stomach', 'small_bowel', 'colon', 'duodenum', 'kidney', 'pancreas', 'gallbladder', 'adrenal',
                             'urinary_bladder', 'prostate', 'inferior_vena_cava', 'portal_vein', 'iliac_']}),
-    ('muscle', {**SIDED('back_muscle', ['autochthon']), **SIDED('iliopsoas', ['iliopsoas']),
+    ('muscle', {**SIDED('back_muscle', ['autochthon', 'erector_spinae', 'transversospinalis', 'quadratus_lumborum']),
+                **SIDED('iliopsoas', ['iliopsoas', 'psoas_major']),
                 **SIDED('gluteal', ['gluteus_maximus', 'gluteus_medius', 'gluteus_minimus']),
                 **SIDED('thigh_front', ['quadriceps_femoris', 'sartorius']), **SIDED('thigh_inner', ['thigh_medial_compartment']),
                 **SIDED('thigh_back', ['thigh_posterior_compartment']),
                 **SIDED('shoulder_muscle', ['deltoid', 'supraspinatus', 'infraspinatus', 'subscapularis', 'teres_major', 'coracobrachial']),
-                **SIDED('upper_arm_back', ['triceps_brachii']), **SIDED('trunk_wall_muscle', ['trapezius', 'pectoralis_minor', 'serratus_anterior']),
+                **SIDED('upper_arm_back', ['triceps_brachii']), **SIDED('trunk_wall_muscle', ['trapezius', 'pectoralis_minor', 'serratus_anterior', 'pectoralis_major',
+                                                 'rectus_abdominis', 'latissimus_dorsi', 'external_oblique', 'internal_oblique']),
                 'muscle_any': []}),
-    ('fat', {'fat_under_skin': [], 'fat_inner': []}),
+    ('fat', {'fat_under_skin': [], 'fat_inner': [], **SIDED('breast', ['breast'])}),
     ('rest', {'neck_soft': ['thyroid_gland', 'common_carotid_artery', 'subclavian_artery'], 'other_soft': [], 'dense_other': [], 'other_gas': []}),
 ]
 NAMES = [n for _, g in GROUPS for n in g]; CID = {n: i + 1 for i, n in enumerate(NAMES)}; GROUP = {n: gr for gr, g in GROUPS for n in g}
