@@ -17,12 +17,13 @@ G = {}
 def ends(L, ids):
     """[(name, gap_low, gap_high, end_area_low, end_area_high)] per bone; gaps in slices to the body's first/last slice,
     end areas as a share of the bone's median slice area"""
-    zb = np.where(((L > 0) & (L != 255)).any((0, 1)))[0]
+    A = np.stack([np.bincount(L[:, :, z].ravel(), minlength=256) for z in range(L.shape[2])], 1)   # label x slice areas, one pass
+    zb = np.where(A[1:255].sum(0))[0]
     if not len(zb): return []
     zlo, zhi = zb.min(), zb.max(); out = []
     for k, v in ids.items():
         if not k.startswith(BONES): continue
-        area = (L == v).sum((0, 1)); z = np.where(area)[0]
+        area = A[v]; z = np.where(area)[0]
         if len(z) < 3: continue
         med = float(np.median(area[z]))
         out.append((k, int(z.min() - zlo), int(zhi - z.max()), float(area[z.min()]) / med, float(area[z.max()]) / med))

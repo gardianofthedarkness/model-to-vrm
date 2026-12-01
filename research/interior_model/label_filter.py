@@ -36,7 +36,7 @@ def per_scan(L, M, classes, ids, CT=None):
     bz = []
     for k, e0, e1, a0, a1 in ends(L, ids):
         if (e0 <= EDGE_BAND and a0 >= EDGE_WIDE) or (e1 <= EDGE_BAND and a1 >= EDGE_WIDE) or e0 <= 0 or e1 <= 0:
-            z = np.where((L == ids[k]).any((0, 1)))[0]; bz.append((z.min(), z.max()))
+            bz.append((zlo + e0, zhi - e1))
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
