@@ -1,12 +1,1 @@
-{
- "note": "E2 smoke (plan v8 14.19): MuscleMap with slice crop (lumbar spine to feet) + 50 % overlap on 5 of the M1 scans, to compare with the M1 full-scan 75 % run (user go 2026-11-30); small GPU (T4/L4)",
- "job": "musclemap_job.py",
- "repo_suffix": "totalsegmentator-ct-v201",
- "commit": "main",
- "env": {
-  "CASES": "s0000,s0287,s0774,s0904,s1251",
-  "OUT": "musclemap_e2",
-  "ZCROP": "1",
-  "OVERLAP": "50"
- }
-}
+{"note": "nothing queued (E2 smoke ran on HF Jobs: Colab GPUs refused, usage limits, 2026-11-30)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
