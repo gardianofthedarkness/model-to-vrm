@@ -22,6 +22,9 @@ def per_scan(L, M, classes, ids, CT=None):
     # the first version guessed the image centre and flagged correct labels in two scans)
     lv = np.isin(L, [v for k, v in ids.items() if k.endswith('_left')]); rv = np.isin(L, [v for k, v in ids.items() if k.endswith('_right')])
     unk = ndi.binary_dilation(L == 255)
+    # the label grid can reach past where the CT ends (crop padding), so a muscle is also cut when it reaches the first
+    # or last slice that holds any body (E3 on 220 scans: "uncut" sartorius still varied 2x, vastus lateralis 2.8x)
+    zb = np.where(((L > 0) & (L != 255)).any((0, 1)))[0]; zlo, zhi = (zb.min(), zb.max()) if len(zb) else (0, L.shape[2] - 1)
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
@@ -33,7 +36,7 @@ def per_scan(L, M, classes, ids, CT=None):
         r['muscle'] = float((m & mus).sum()) / n
         if CT is not None: r['bright'] = float(((CT[m] >= MUSCLE_HU[0]) & (CT[m] <= MUSCLE_HU[1])).mean())
         lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
-        r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any())
+        r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any() or m[:, :, zlo].any() or m[:, :, zhi].any())
         out['%s|%s' % (c['anatomy'], c['side'])] = r
     return out
 
