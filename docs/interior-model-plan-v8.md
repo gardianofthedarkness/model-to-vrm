@@ -969,3 +969,53 @@ tests; cost table before anything larger. The full data preparation + training p
   906 scans: 626 of 30,005 labels flagged (2.1 %): outside 468, volume 134, unjudged 32 (s1132, s1165, s1199), side 5.
   s1399 and s1178 keep 40 and 37 outside flags: there MuscleMap's labels are dimmer than the scan's own muscle, i.e. they
   reach into fat. Labels to train on: the 29,379 unflagged; flagged ones count as unknown.
+
+### 14.20 Full data preparation + training plan for MARROW-body (for review, 2026-12-01)
+
+Basis: 14.16-14.19 and the measured tests E1-E3 (E4-E6 dropped on cost). Every step gives its first-principles line
+(goal; simplest route; its measured or estimated cost; why this route). GPU steps on Colab Ultra, priced in compute units
+(A100 about 5.4 units/h, L4 about 2.3 units/h, measured on our runs; G4 rate read from Colab before use). About 800 units
+are left this month (820 after the upgrade, minus today's 4.5 GPU-hours of MuscleMap on L4), 1,000 a month after.
+CPU steps on HF CPU jobs (cpu-upgrade, $0.03/h: cents).
+
+**Status of the data (done).** 1,226 TotalSegmentator CTs with labels_v2t (base tasks at native resolution, trunk-muscle
+and breast teachers merged, 1,226 of 1,226 ok); MuscleMap on all 906 scans with lumbar, pelvis or leg slices (0 failed);
+E3 v7 filter: 29,379 of 30,005 MuscleMap labels clean, 626 to treat as unknown; 151 heads of MARROW-1.2; label tree v2t
+(193 labels); body frames (B0) and compartments (B1).
+
+**Part D: data preparation (all CPU, about $1 in all, about half a day of wall time).**
+| Step | What | First-principles line | Cost |
+|---|---|---|---|
+| D1 | merge MuscleMap into labels_v2t -> labels_v3 (rule of 14.18 M2: inside a TotalSegmentator muscle group the group is the boundary and MuscleMap splits it; outside any group MuscleMap labels tissue_types muscle; E3-flagged labels and disagreements -> "muscle, group not given") | the training targets need one label map per scan; the merge rule already exists (teacher_merge.py), so this is a run, not a build | HF CPU, ~20 min |
+| D2 | metal streaks -> unknown (metal_artifacts.py from the head stage, applied to every body scan before training targets and the E3 brightness test) | the open E3 fault (s0062, s1125); reuse the head code | HF CPU, ~20 min |
+| D3 | rebuild label tree and compartments on labels_v3 (label_tree.py, label_stats.py, body_compartments.py); breast placed by the existing contact-majority repair with fat classes allowed as neighbours (the open item) | ~120 new muscle names must sit in the tree before training; code exists | HF CPU, ~15 min |
+| D4 | training cache: per scan CT-free targets (node label per voxel at 16 mm tokens and its fine grid), shell, segment ids and frames, source and region tokens, unknown mask; the 151 heads converted to the same format | one read per training step instead of re-deriving; same pattern as the head stage's prep | HF CPU, ~1 h |
+| D5 | held-out sets fixed now: 60 body scans spread over regions (trunk, pelvis-legs, whole) + the 15 release test heads + the elf shell; never trained on | scores must compare across every later run | none |
+Not in version 1 (each needs its own labeller or download first, added later under the partial-data rule 14.15): VSDFullBody
+(116 GB, post-mortem, pseudo-labels on Colab ~10 units), hand/foot MRI sets, cloth simulation (14.14), prone scans.
+
+**Part T: training, each step gated before the next.**
+| Step | What | First-principles line | Card, time | Units |
+|---|---|---|---|---|
+| T0 | smoke: whole pipeline on 20 scans, 200 steps each stage; profile VRAM, RAM, GPU use to pack later runs | catches bugs for under 1 unit (rule: smoke then big card) | L4, ~30 min | ~1 |
+| T1 (H1) | autoencoder test, ~100 scans: latent 16 / 32 / 64 channels, node labels as own classes vs leaf sets; packed as parallel processes | the autoencoder bounds every later score; the head stage showed decoder faults pass straight through (gate-each-stage) | A100, ~2 h | ~11 |
+| T2 | full autoencoder on all training scans at T1's choice; gate: per node reconstruction at or above the head model's per-compartment level, volume check, thin fat and eyes/air first | needed once; reused by every generator size | A100, ~5 h | ~27 |
+| T3 (B3) | scaling and design arms on ~300 scans, 5k steps each: generator 30M / 100M / 300M; on the 30M only: E3 filter on/off (E6's question), uniform vs loss-weighted scan sampling (E5's), with/without pelvis-only scans (partial-data gate) | size is picked by held-out loss, not guessed; the cheap arms answer the dropped E5/E6 questions where they matter | A100, ~10 h (30M x4 packed ~2 h, 100M ~2 h, 300M ~6 h) | ~55 |
+| T4 (B4) | full generator at the chosen size, ~50k steps, 4,000-token windows, diffusion-forcing windows for seams; uploads every stage; resumes | the deliverable; Ultra's 24 h background runs fit it | 100M: A100 ~20 h; 30M ~6 h; 300M ~60 h (3 sessions) | 100M ~110 (30M ~33, 300M ~325) |
+| T5 | scoring on held-out bodies per region (volumes, centres, one piece per bone and muscle, fat thickness) against the baselines; the elf's body (shell / output / see-through overlay) | proves it beats the simple routes before any release | L4, ~1 h | ~3 |
+
+Baselines in T5 (the "simple route" each score must beat): nearest training body warped to the shell (14 Baseline,
+v7), the surface-fitted atlas, and, where its licence allows research use, HIT (Keller et al. 2024, tissue from an SMPL
+body) for lean / fat / bone.
+
+Time estimates scale from MARROW-1.1 (14.6M generator, ~1,500 tokens, 50k steps ~1.1 h of an A100) by parameters x
+tokens per step: 100M x 4,000 tokens is ~18x, so ~20 h; uncertain by about 2x until T0 measures it (larger models use the
+card better, attention at 4,000 tokens costs more).
+
+**Totals.** With the 100M generator: about 205 units (about $20 equivalent), within this month's ~800. Worst case
+(300M chosen, a T4 rerun after a failed gate): about 450 units. CPU data steps: about $1.
+
+**Not in this plan (later, on their own plans):** Stage 2 detail / medical branch (14.12), arm and forearm muscles by
+atlas fit (14.18), VSDFullBody and hand/foot sets, cloth-simulation augmentation, gravity flag, the flesh runtime
+with ARDY. VolMusCo (arXiv 2611.36883, 9-tet muscles, code not released) is a candidate for the runtime's muscle
+representation once its code appears.
