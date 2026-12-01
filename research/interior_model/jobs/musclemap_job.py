@@ -20,7 +20,7 @@ def install():
     if os.path.exists(MM): return
     if not os.path.exists('MuscleMap'):
         subprocess.run(['git', 'clone', '--depth', '1', 'https://github.com/MuscleMap/MuscleMap'], check=True)
-    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'uv'], check=True)
+    if not shutil.which('uv'): subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'uv'], check=True)   # HF Jobs' uv environments have uv but no pip; Colab has pip
     subprocess.run(['uv', 'venv', '-q', '-p', '3.11', 'mmenv'], check=True)
     py = os.path.abspath('mmenv/bin/python')
     subprocess.run(['uv', 'pip', 'install', '-q', '-p', py, '-e', 'MuscleMap'], check=True)
