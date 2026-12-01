@@ -49,6 +49,21 @@ Same architecture and the same inference code, so 1.1 is a drop-in replacement f
 
 The generator is stochastic: different `--seed` values give different, equally plausible interiors.
 
+## Model size
+
+About 57 million parameters in all, 227 MB of float32 weights. The weights are stored in float32 and run in bfloat16 or float16 on a GPU. The same architecture is used in MARROW-1.0, 1.1 and 1.2, so all three are the same size.
+
+| Part | Parameters | File | Used when generating |
+|---|---|---|---|
+| Generator: flow-matching transformer, 8 layers, width 384 | 14.6 M | `generator.safetensors` (58 MB) | yes, 16 steps |
+| VAE patch embedding: 16 mm patch of 14 compartments to width 256 | 14.7 M | `vae.safetensors` (168 MB) | once, for the code of plain shell cells |
+| VAE encoder: transformer, 8 layers, width 256 | 6.3 M | `vae.safetensors` | once, as above |
+| VAE decoder: transformer, 8 layers, width 256 | 6.3 M | `vae.safetensors` | yes |
+| VAE output projection: width 256 to 14 compartments × 16³ voxels, plus a 3³ refining convolution | 14.7 M | `vae.safetensors` | yes |
+| **Total** | **56.7 M** | **227 MB** | |
+
+Half of the VAE's weights sit in the two patch projections, which only map a 16 mm patch to or from one token. The transformers themselves hold about 27 M parameters. A whole head runs on a 4 GB GPU (see Quick start).
+
 ## Quick start
 
 ```bash
