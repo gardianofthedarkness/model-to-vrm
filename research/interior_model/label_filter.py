@@ -1,7 +1,8 @@
 """E3 (plan v8 14.19): automatic feasibility filter for teacher muscle labels, adapted from SuperMimic's motion filter.
 A muscle label in one scan is flagged when
   side     most of its overlap with the base labels' sided structures is with the other side
-  outside  most of its voxels are not muscle-bright on the CT (MUSCLE_HU, the standard skeletal-muscle window);
+  outside  less than half as muscle-bright on the CT (MUSCLE_HU, the standard skeletal-muscle window) as the scan's own
+           base muscle labels; when those are themselves mostly outside the window the label is "unjudged";
            first judged against labels_v2's muscle classes, but tissue_types misses deep muscles (obturator internus,
            quadratus lumborum: 40-50 % inside base muscle, ~90 % muscle-bright), so the CT itself is the judge
   pieces   its largest connected piece holds less than half of it
@@ -38,6 +39,10 @@ def per_scan(L, M, classes, ids, CT=None):
         a0, a1 = width(p0, EDGE_SLICES), width(p1, EDGE_SLICES)
         if (e0 <= EDGE_BAND and a0 >= EDGE_WIDE) or (e1 <= EDGE_BAND and a1 >= EDGE_WIDE) or e0 <= 0 or e1 <= 0:
             bz.append((z0, z1))
+    # the scan's own base muscle labels set its reference: a noisy low-dose CT or fat-infiltrated muscle leaves even
+    # correct muscle partly outside MUSCLE_HU (E3 v6: 22 scans had most muscles "outside"; noise std ~100 HU vs ~20, or
+    # muscle median HU -80..-15 with air/fat at their usual -1000/-100), so brightness is judged relative to it
+    ref = float(((CT[mus] >= MUSCLE_HU[0]) & (CT[mus] <= MUSCLE_HU[1])).mean()) if CT is not None and mus.any() else None
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
@@ -47,7 +52,7 @@ def per_scan(L, M, classes, ids, CT=None):
             a, b = int((m & lv).sum()), int((m & rv).sum())
             if a + b >= 50: r['side'] = (a if c['side'] == 'left' else b) / (a + b)   # share of its sided overlap on its own side
         r['muscle'] = float((m & mus).sum()) / n
-        if CT is not None: r['bright'] = float(((CT[m] >= MUSCLE_HU[0]) & (CT[m] <= MUSCLE_HU[1])).mean())
+        if CT is not None: r['bright'] = float(((CT[m] >= MUSCLE_HU[0]) & (CT[m] <= MUSCLE_HU[1])).mean()); r['ref'] = ref
         lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
         r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any() or m[:, :, zlo].any() or m[:, :, zhi].any())
         if not r['cut'] and bz:
@@ -63,12 +68,14 @@ def judge(R):
         for k, r in d.items():
             if not r['cut']: vols.setdefault(k.split('|')[0], []).append(np.log(r['ml']))
     stat = {a: (float(np.median(v)), 1.4826 * float(np.median(np.abs(np.array(v) - np.median(v)))) or 1e-6) for a, v in vols.items() if len(v) >= 5}
-    flags = {}; count = {'side': 0, 'outside': 0, 'pieces': 0, 'volume': 0}; total = 0
+    flags = {}; count = {'side': 0, 'outside': 0, 'unjudged': 0, 'pieces': 0, 'volume': 0}; total = 0
     for c, d in R.items():
         for k, r in d.items():
             total += 1; f = []
             if r.get('side', 1) < 0.5: f.append('side')
-            if r.get('bright', r['muscle']) < 0.5: f.append('outside')
+            ref = r.get('ref')
+            if ref is not None and ref < 0.5: f.append('unjudged')    # the scan's own muscles fail the window: CT cannot vouch
+            elif r.get('bright', r['muscle']) / (ref or 1) < 0.5: f.append('outside')
             if r['largest'] < 0.5: f.append('pieces')
             a = k.split('|')[0]
             if not r['cut'] and a in stat and abs(np.log(r['ml']) - stat[a][0]) > VOL_MAD * stat[a][1]: f.append('volume')
