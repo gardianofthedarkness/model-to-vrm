@@ -14,6 +14,9 @@ import os, sys, json, numpy as np
 from scipy import ndimage as ndi
 VOL_MAD = 3.0
 MUSCLE_HU = (-29, 150)    # skeletal muscle window of CT body-composition work (Mitsiopoulos 1998; Alberta protocol)
+EDGE_BAND, EDGE_WIDE = 4, 0.305   # measured by edge_band.py on labels_v2t (1226 scans), not chosen
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from edge_band import ends
 
 def per_scan(L, M, classes, ids, CT=None):
     mus = np.isin(L, [v for k, v in ids.items() if any(w in k for w in ('femoris', 'gluteus', 'iliopsoas', 'autochthon', 'deltoid', 'spinatus',
@@ -27,13 +30,13 @@ def per_scan(L, M, classes, ids, CT=None):
     zb = np.where(((L > 0) & (L != 255)).any((0, 1)))[0]; zlo, zhi = (zb.min(), zb.max()) if len(zb) else (0, L.shape[2] - 1)
     # MuscleMap stops labelling a muscle short of the scan's end (s1009: femur reaches the last slice, sartorius stops 5 cm
     # before it, 4 mL), so the muscle itself rarely touches the edge. A muscle is cut when a bone lying in its slices is
-    # cut: the limb or trunk segment it belongs to leaves the scan.
-    BONES = ('femur', 'tibia', 'fibula', 'patella', 'hip_', 'sacrum', 'vertebrae', 'humerus', 'ulna', 'radius', 'scapula', 'clavicula', 'rib_', 'sternum')
+    # cut: the limb or trunk segment it belongs to leaves the scan. The bone labels stop short of the edge too (s1234:
+    # femur from slice 4), so a bone end counts as cut when it lies within EDGE_BAND slices of the edge AND ends on a
+    # wide slice (a real end tapers); both measured on all scans by edge_band.py
     bz = []
-    for k, v in ids.items():
-        if k.startswith(BONES):
-            z = np.where((L == v).any((0, 1)))[0]
-            if len(z) and (z.min() <= zlo or z.max() >= zhi): bz.append((z.min(), z.max()))
+    for k, e0, e1, a0, a1 in ends(L, ids):
+        if (e0 <= EDGE_BAND and a0 >= EDGE_WIDE) or (e1 <= EDGE_BAND and a1 >= EDGE_WIDE) or e0 <= 0 or e1 <= 0:
+            z = np.where((L == ids[k]).any((0, 1)))[0]; bz.append((z.min(), z.max()))
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())

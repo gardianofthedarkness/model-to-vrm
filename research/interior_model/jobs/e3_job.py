@@ -34,7 +34,7 @@ if __name__ == '__main__':
     from huggingface_hub import HfApi, hf_hub_download, snapshot_download
     api = HfApi(); repo = sys.argv[1]; C = os.environ['COMMIT']; OUT = os.environ.get('OUT', 'e3_v1'); PAR = int(os.environ.get('PAR', str(os.cpu_count() or 2)))
     os.makedirs('code', exist_ok=True); os.makedirs('tmp', exist_ok=True)
-    urllib.request.urlretrieve('https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/label_filter.py' % C, 'code/label_filter.py')
+    for f in ('label_filter.py', 'edge_band.py'): urllib.request.urlretrieve('https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/%s' % (C, f), 'code/' + f)
     files = api.list_repo_files(repo, repo_type='dataset')
     T = {}
     for tdir in os.environ.get('TEACHERS', 'musclemap_smoke,musclemap_e2_200').split(','):
