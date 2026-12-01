@@ -909,5 +909,16 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   group (UBERON breast is a body region; its neighbours are the fat classes, which the repair skips). Private repo
   `label_tree_v2t/`, `label_hu_v2t/`. Compartments: the trunk teachers join back / iliopsoas / trunk wall, breast is its
   own fat compartment per side (51 compartments).
+- E3 with the CT judge (2026-11-30; `label_filter.py`, MUSCLE_HU -29..150, cited): 93 of 1,282 flagged (7.3 %; was 157):
+  side 2, outside 18 (was 83), volume 79, pieces 0. Pictures (private gallery `e3_flags/`) show four kinds of flag:
+  (a) metal: s1125 has two hip prostheses, its 8 outside flags sit in the streaks - the label is plausible, the CT is
+  not (metal streaks are unknown, plan 14.x label precision: exclude streak voxels before judging);
+  (b) cut muscles the cut test misses (s1104 psoas: the scan starts at the hip, so 11 mL against a median of 154);
+  (c) unusual bodies with a right label (s1251 vastus lateralis 1,110 mL: one thigh with a knee prosthesis, the other
+  limb short; the label follows the muscle);
+  (d) real teacher errors (s0633 adductor longus right 0 mL in a rotated leg; tiny gastrocnemius/plantaris in s1251).
+  The volume rule is weak at 20 scans: with few uncut instances its spread is narrow, so 3-5 % deviations are flagged
+  (sartorius 76 against 73 mL). Next for E3: metal-streak voxels out, cut = touches the scan's field of view in the
+  muscle's long axis, volume spread from the 200-scan E2 run.
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
