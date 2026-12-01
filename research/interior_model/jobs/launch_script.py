@@ -16,7 +16,7 @@ while True:
         for i, l in enumerate(api.fetch_job_logs(job_id=job.id, follow=True)):
             if i < seen: continue
             seen = i + 1; tail = (tail + [l.rstrip()])[-25:]
-            if 'TS ' in l or 'TT ' in l or 'HU ' in l or 'MM ' in l or 'E3 ' in l or 'rror' in l or 'Traceback' in l: print(l.rstrip(), flush=True)
+            if 'TS ' in l or 'TT ' in l or 'HU ' in l or 'MM ' in l or 'E3 ' in l or 'E4' in l or 'rror' in l or 'Traceback' in l: print(l.rstrip(), flush=True)
     except Exception as e: print('log stream:', type(e).__name__, flush=True)
     st = api.inspect_job(job_id=job.id).status.stage
     if st in ('COMPLETED', 'ERROR', 'CANCELED', 'DELETED'):
