@@ -896,5 +896,18 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   teacher's mask kept, median (10th percentile): quadratus lumborum 0.94 (0.82, 244 scans), psoas major 0.98 (0.93),
   erector spinae 0.98 (0.94), latissimus 0.72 (0.51: thin sheet over fat), breast 0.98 (0.90). Scans without a teacher
   keep the coarse label; notes.json lists each scan's teachers so training treats the missing names as unknown.
+- H0 redone on labels_v2t (2026-11-30). CT brightness per label (HF CPU job, 10 min, 0 failed): every new muscle is
+  83-97 % in the muscle window (quadratus lumborum 96 %), breast median -105 HU. Rebuilding the tree found two faults in
+  `label_tree.py`: (1) ontology depths were cached lazily with a provisional 0 breaking part_of cycles, so the tree
+  followed Python's string hash seed (seeds 0-3: four different trees, one with 19 labels at the root; the H0 tree of
+  2026-11-29 was one such draw); depth is now the longest path over the graph with each strongly connected set as one
+  node, identical for every seed. (2) uberon-basic.obo has no intersection_of lines, so region classes ("abdomen element")
+  passed as tissue types; the full uberon.obo is the input. Linkage re-ranked by fewest labels at the root: complete 4 on
+  both label sets (average 5/4, weighted 5/6, single 12/10). Result: 193 labels placed, 55 of 55 pairs siblings, 4 alone
+  at the root (brain, kidney cysts, left atrial appendage); all muscles under muscle organ (quadratus lumborum, psoas,
+  erector spinae under muscle of vertebral column), glands, bones and conduits grouped. Open: breast sits in an unnamed
+  group (UBERON breast is a body region; its neighbours are the fat classes, which the repair skips). Private repo
+  `label_tree_v2t/`, `label_hu_v2t/`. Compartments: the trunk teachers join back / iliopsoas / trunk wall, breast is its
+  own fat compartment per side (51 compartments).
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
