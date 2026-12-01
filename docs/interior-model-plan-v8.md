@@ -947,4 +947,13 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   s1050/s1234 drop out; s0837's half-labelled sartorius is now flagged on its own. Left: s0120 (pelvis scan cut at the
   upper thighs, the labeller thins the femur's last slice to a sliver, so the width test still calls it a real end: 17
   flags) and s0062 (metal hip implant, streaks around the left hip: 11 flags) -> next refinement is metal = unknown.
+- E4-E6 dropped (2026-12-01, first-principles check asked by the user: "is there a non-training way?"). The usual route
+  is to run the teachers on every scan and filter, which is what E3 already does. Measured: MuscleMap $0.008 per scan on
+  HF t4-small (200 scans, $1.60); a student would cost about $30 to train (estimate) and about $0.003 per scan to run, so
+  it pays off only past about 6,000 scans (15-20k on Colab prices); a student copying its teacher can at best match it.
+  Instead: MuscleMap on every remaining scan with lumbar, pelvis or leg slices (906 in all, 220 done, 686 to do; list in
+  `musclemap_rest_cases.json`), crop + 50 %, on Colab, output `musclemap_rest/`, then E3 on all. E5's question (hard-
+  example sampling) and E6's (does the filter help) move into the generator training, where the answers are used. The
+  cache job (`jobs/e4_cache_job.py`) and the student trainer (`jobs/e4_job.py`) are kept, parked: worth it only if tens of
+  thousands of new scans need labels or a labeller has to run inside a training loop.
 tests; cost table before anything larger. The full data preparation + training plan follows these results.

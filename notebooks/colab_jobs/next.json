@@ -1,1 +1,13 @@
-{"note": "nothing queued (E2 smoke ran on HF Jobs: Colab GPUs refused, usage limits, 2026-11-30)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
+{
+ "note": "MuscleMap on the 686 remaining scans with lumbar/pelvis/leg slices (crop + 50 %); uploads every 25 scans; resumes",
+ "job": "musclemap_job.py",
+ "repo_suffix": "totalsegmentator-ct-v201",
+ "commit": "main",
+ "env": {
+  "CASES_FILE": "musclemap_rest_cases.json",
+  "OUT": "musclemap_rest",
+  "ZCROP": "1",
+  "OVERLAP": "50",
+  "UPLOAD_EVERY": "25"
+ }
+}

@@ -5,7 +5,7 @@
 Per scan: the CT from the private copy -> `mm_segment` (its own defaults except overlap 75 % and memory-safe chunks, as
 its README recommends for whole-body images) -> labels cut to the labels_v1 crop (same crop as ts_tasks_job) -> npz
 (uint16, MuscleMap's own label values). Records seconds per scan and the model's JSON sidecar.
-env: CASES (comma list), OUT (default musclemap_smoke), OVERLAP (sliding-window overlap %, default 75),
+env: CASES (comma list) or CASES_FILE (json list in the repo), UPLOAD_EVERY (scans), OUT (default musclemap_smoke), OVERLAP (sliding-window overlap %, default 75),
      ZCROP=1 (only the slices from the top of the lumbar spine to the feet)"""
 import os, sys, json, time, zipfile, csv, subprocess, shutil, numpy as np
 t0 = time.time()
@@ -69,7 +69,12 @@ if __name__ == '__main__':
     zp = os.path.abspath(hf_hub_download(repo, 'raw/Totalsegmentator_dataset_v201.zip', repo_type='dataset', local_dir='.'))
     Z = zipfile.ZipFile(zp)
     pre = {n[:-len('ct.nii.gz')].rstrip('/').rsplit('/', 1)[-1]: n[:-len('ct.nii.gz')] for n in Z.namelist() if n.endswith('/ct.nii.gz')}
-    cases = [c for c in os.environ['CASES'].split(',') if c in pre]
+    if os.environ.get('CASES_FILE'):   # a json list in the repo (long runs)
+        cases = [c for c in json.load(open(hf_hub_download(repo, os.environ['CASES_FILE'], repo_type='dataset'))) if c in pre]
+    else: cases = [c for c in os.environ['CASES'].split(',') if c in pre]
+    have = {f.rsplit('/', 1)[-1][:-4] for f in api.list_repo_files(repo, repo_type='dataset') if f.startswith(OUT + '/') and f.endswith('.npz')}
+    if have: log(len(have), 'already in', OUT, '- skipped (resume)'); cases = [c for c in cases if c not in have]
+    EVERY = int(os.environ.get('UPLOAD_EVERY', '0'))   # upload every N scans, so a dropped session loses little
     snap = snapshot_download(repo, repo_type='dataset', allow_patterns=['codes_v1/%s.json' % c for c in cases])
     out = os.path.abspath(OUT); os.makedirs(out, exist_ok=True)
     ids = json.load(open(hf_hub_download(repo, 'labels_v2/label_ids_v2.json', repo_type='dataset')))['ids']
@@ -82,7 +87,12 @@ if __name__ == '__main__':
         if k == 1:
             log('sidecar', json.dumps(stats[c].get('sidecar', {}))[:600])
             if 'error' in stats[c]: log('first scan failed: stopping (setup problem, not a scan problem)'); break
-    json.dump(stats, open(os.path.join(out, 'stats.json'), 'w'), indent=1)
+        if EVERY and k % EVERY == 0 and k < len(cases):
+            json.dump(stats, open(os.path.join(out, 'stats_%s.json' % c), 'w'), indent=1)
+            for a in range(5):
+                try: api.upload_folder(folder_path=out, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='MuscleMap v1.4, %d scans so far' % k); break
+                except Exception as e: log('upload retry', a, type(e).__name__); time.sleep(30)
+    json.dump(stats, open(os.path.join(out, 'stats.json' if not have else 'stats_%s.json' % time.strftime('%H%M%S')), 'w'), indent=1)
     api.upload_folder(folder_path=out, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='MuscleMap v1.4 on %d scans' % len(stats))
     secs = [v['seconds'] for v in stats.values() if 'seconds' in v]
     log('SUMMARY', json.dumps(dict(scans=len(stats), ok=len(secs), median_seconds=float(np.median(secs)) if secs else None)))
