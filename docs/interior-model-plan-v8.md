@@ -926,6 +926,7 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   sartorius in s0774 (45 vs 80 mL, also an E3 flag). Seconds per scan 52-194 on a T4 vs 30-225 in M1 (different card,
   not comparable). Decision: crop + 50 % for the 200-scan run. The 200 = the largest E4 arm; chosen as the 200 scans
   (outside M1) with the most quadriceps (smallest 234 mL; 547 scans show a femur, most only its top). Run as 4 x 50 on
-  t4-small (job uploads at its end), output `musclemap_e2_200/part0-3`.
+  t4-small (job uploads at its end), output `musclemap_e2_200/part0-3`. Done: 200 of 200 ok, 56-58 min per job,
+  median 49-60 s per scan on a T4 (about $1.60 in all).
  GPU: small cards for
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
