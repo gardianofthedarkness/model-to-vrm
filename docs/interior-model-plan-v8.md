@@ -929,4 +929,14 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   t4-small (job uploads at its end), output `musclemap_e2_200/part0-3`. Done: 200 of 200 ok, 56-58 min per job,
   median 49-60 s per scan on a T4 (about $1.60 in all).
  GPU: small cards for
+- E3 on all 220 MuscleMap scans (2026-11-30; `jobs/e3_job.py`, HF CPU, 6-7 min, 0 failed; `e3_v1..v3/` with per-scan
+  measures). v1: 417 of 11,177 flagged (3.7 %): outside 175, volume 282, side 4. The volume spread exposed the cut test:
+  "uncut" thigh muscles varied 2-3x. v2 (cut = touches the body's first/last slice): 408, no real change - MuscleMap
+  stops labelling short of the scan's end (s1009: femur reaches the last slice, sartorius stops 5 cm before it, 4 mL).
+  v3 (cut = a bone in the muscle's slices leaves the scan): 304 flagged (2.7 %), volume 144; 39 of 40 muscles keep >= 5
+  uncut instances; spreads: trunk and hip muscles 1.2-1.4x, thigh muscles still 2-3x. Remaining cause: the base labels
+  also stop a few slices short of the edge (s1234: body from slice 1, femur from slice 4), so an exact touch test misses
+  cuts; 54 of the 144 volume flags are two elderly trauma pelvis scans (s1050, s1234) with partly shown trunk muscles.
+  Next: measure how far the labellers stop short of the edge from the data and use that as the edge band; then also
+  real MuscleMap misses show up alone (s0837: knee in view, sartorius labelled only on the upper half, 24 mL).
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
