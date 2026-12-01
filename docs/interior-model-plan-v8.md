@@ -957,3 +957,8 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   cache job (`jobs/e4_cache_job.py`) and the student trainer (`jobs/e4_job.py`) are kept, parked: worth it only if tens of
   thousands of new scans need labels or a labeller has to run inside a training loop.
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
+- E3 v6 (2026-12-01): all 906 MuscleMap scans (smoke + e2_200 + the 686 Colab scans, 0 failed, median 21 s/scan on L4).
+  30,005 muscle labels, 1,082 flagged (3.6 %): outside 970, volume 134, side 5, pieces 0. 22 scans have more than half
+  their muscles dim (264 of the outside flags): a whole-scan problem (CT/label mismatch or HU scale), to be checked and
+  dropped as scans rather than per muscle. Elsewhere each muscle's median muscle-bright share is 0.72-0.9, so the 0.5
+  majority rule sits well below normal; latissimus dorsi (14 % dim) is the thin muscle most often flagged.
