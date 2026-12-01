@@ -1,13 +1,1 @@
-{
- "note": "MuscleMap on the 686 remaining scans with lumbar/pelvis/leg slices (crop + 50 %); uploads every 25 scans; resumes",
- "job": "musclemap_job.py",
- "repo_suffix": "totalsegmentator-ct-v201",
- "commit": "main",
- "env": {
-  "CASES_FILE": "musclemap_rest_cases.json",
-  "OUT": "musclemap_rest",
-  "ZCROP": "1",
-  "OVERLAP": "50",
-  "UPLOAD_EVERY": "25"
- }
-}
+{"note": "nothing queued (MuscleMap on the 686 remaining scans finished on Colab L4, 2026-12-01)", "job": "none_queued.py", "repo_suffix": "hanseg-ct-mr", "commit": "main", "env": {}}
