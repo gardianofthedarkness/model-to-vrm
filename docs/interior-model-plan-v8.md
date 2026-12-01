@@ -962,3 +962,10 @@ tests; cost table before anything larger. The full data preparation + training p
   their muscles dim (264 of the outside flags): a whole-scan problem (CT/label mismatch or HU scale), to be checked and
   dropped as scans rather than per muscle. Elsewhere each muscle's median muscle-bright share is 0.72-0.9, so the 0.5
   majority rule sits well below normal; latissimus dorsi (14 % dim) is the thin muscle most often flagged.
+- E3 v7 (2026-12-01, commit e69ffb0): the 22 dim scans of v6 were not misaligned (no z shift or flip fits better; air
+  -1000 / fat -100 HU as usual) but low-dose noisy CT (noise std ~100 HU in muscle vs ~20) or fat-infiltrated muscle
+  (muscle median -80..-15 HU). Brightness is now judged against the scan's own base muscle labels (MuscleMap label
+  flagged when less than half as muscle-bright as them; "unjudged" when they are themselves mostly outside the window).
+  906 scans: 626 of 30,005 labels flagged (2.1 %): outside 468, volume 134, unjudged 32 (s1132, s1165, s1199), side 5.
+  s1399 and s1178 keep 40 and 37 outside flags: there MuscleMap's labels are dimmer than the scan's own muscle, i.e. they
+  reach into fat. Labels to train on: the 29,379 unflagged; flagged ones count as unknown.
