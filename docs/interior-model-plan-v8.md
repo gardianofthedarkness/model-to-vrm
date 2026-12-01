@@ -939,4 +939,12 @@ body-composition range) or fat (-190..-30 HU), on the CT itself, same scans, 3 m
   cuts; 54 of the 144 volume flags are two elderly trauma pelvis scans (s1050, s1234) with partly shown trunk muscles.
   Next: measure how far the labellers stop short of the edge from the data and use that as the edge band; then also
   real MuscleMap misses show up alone (s0837: knee in view, sartorius labelled only on the upper half, 24 mL).
+- E3 edge band (2026-12-01; `edge_band.py`, `e3_v4/`, `e3_v5/`). Measured on all 1,226 scans how a scan's edge shows
+  in the bone labels: a cut bone ends on a full cross-section, a real end tapers (end slice ~7 % of the bone's median
+  slice). Equal-error width 0.295 between gap-0 ends and ends > 30 slices from the edge; band = last gap where a wide end
+  is more likely cut than real: 3 slices (P 0.93, 0.72, 0.60, then 0.04). Gaps are taken under each bone's own footprint
+  (tilted patients). Volume flags 144 (v3) -> 101 (v4, body-edge gaps) -> 90 (v5); total 264 of 11,177 (2.4 %).
+  s1050/s1234 drop out; s0837's half-labelled sartorius is now flagged on its own. Left: s0120 (pelvis scan cut at the
+  upper thighs, the labeller thins the femur's last slice to a sliver, so the width test still calls it a real end: 17
+  flags) and s0062 (metal hip implant, streaks around the left hip: 11 flags) -> next refinement is metal = unknown.
 tests; cost table before anything larger. The full data preparation + training plan follows these results.
