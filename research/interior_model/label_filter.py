@@ -37,15 +37,8 @@ def per_scan(L, M, classes, ids, CT=None):
         out['%s|%s' % (c['anatomy'], c['side'])] = r
     return out
 
-if __name__ == '__main__':
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from ct_remote import ct
-    lv2, td, cj, outf = sys.argv[1:5]
-    ids = json.load(open(os.path.join(lv2, 'label_ids_v2.json')))['ids']; classes = json.load(open(cj))['labels']
-    R = {}
-    for f in sorted(os.listdir(td)):
-        if not f.endswith('.npz'): continue
-        c = f[:-4]; CT = ct(c, os.path.join(os.path.dirname(outf), '_ct_tmp'))
-        R[c] = per_scan(np.load(os.path.join(lv2, f))['labels'], np.load(os.path.join(td, f))['labels'], classes, ids, CT); print(c, flush=True)
+def judge(R):
+    """per-scan results {case: per_scan(...)} -> flags and counts (the volume spread is taken over all scans in R)"""
     # volume rule: robust spread of each muscle (both sides pooled) over uncut instances
     vols = {}
     for c, d in R.items():
@@ -67,6 +60,17 @@ if __name__ == '__main__':
     by_muscle = {}
     for c, d in flags.items():
         for k in d: by_muscle[k.split('|')[0]] = by_muscle.get(k.split('|')[0], 0) + 1
-    json.dump(dict(total=total, flagged=n_flag, by_rule=count, by_muscle=by_muscle, flags=flags), open(outf, 'w'), indent=1)
+    return dict(total=total, flagged=n_flag, by_rule=count, by_muscle=by_muscle, flags=flags)
+
+if __name__ == '__main__':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from ct_remote import ct
+    lv2, td, cj, outf = sys.argv[1:5]
+    ids = json.load(open(os.path.join(lv2, 'label_ids_v2.json')))['ids']; classes = json.load(open(cj))['labels']
+    R = {}
+    for f in sorted(os.listdir(td)):
+        if not f.endswith('.npz'): continue
+        c = f[:-4]; CT = ct(c, os.path.join(os.path.dirname(outf), '_ct_tmp'))
+        R[c] = per_scan(np.load(os.path.join(lv2, f))['labels'], np.load(os.path.join(td, f))['labels'], classes, ids, CT); print(c, flush=True)
+    D = judge(R); json.dump(D, open(outf, 'w'), indent=1); total, n_flag, count, by_muscle = D['total'], D['flagged'], D['by_rule'], D['by_muscle']
     print('muscle labels', total, '| flagged', n_flag, '(%.1f %%)' % (100 * n_flag / max(total, 1)), '| by rule', count)
     print('most flagged:', sorted(by_muscle.items(), key=lambda kv: -kv[1])[:12])
