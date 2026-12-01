@@ -25,6 +25,15 @@ def per_scan(L, M, classes, ids, CT=None):
     # the label grid can reach past where the CT ends (crop padding), so a muscle is also cut when it reaches the first
     # or last slice that holds any body (E3 on 220 scans: "uncut" sartorius still varied 2x, vastus lateralis 2.8x)
     zb = np.where(((L > 0) & (L != 255)).any((0, 1)))[0]; zlo, zhi = (zb.min(), zb.max()) if len(zb) else (0, L.shape[2] - 1)
+    # MuscleMap stops labelling a muscle short of the scan's end (s1009: femur reaches the last slice, sartorius stops 5 cm
+    # before it, 4 mL), so the muscle itself rarely touches the edge. A muscle is cut when a bone lying in its slices is
+    # cut: the limb or trunk segment it belongs to leaves the scan.
+    BONES = ('femur', 'tibia', 'fibula', 'patella', 'hip_', 'sacrum', 'vertebrae', 'humerus', 'ulna', 'radius', 'scapula', 'clavicula', 'rib_', 'sternum')
+    bz = []
+    for k, v in ids.items():
+        if k.startswith(BONES):
+            z = np.where((L == v).any((0, 1)))[0]
+            if len(z) and (z.min() <= zlo or z.max() >= zhi): bz.append((z.min(), z.max()))
     out = {}
     for c in classes:
         m = M == c['value']; n = int(m.sum())
@@ -37,6 +46,8 @@ def per_scan(L, M, classes, ids, CT=None):
         if CT is not None: r['bright'] = float(((CT[m] >= MUSCLE_HU[0]) & (CT[m] <= MUSCLE_HU[1])).mean())
         lab, k = ndi.label(m); r['largest'] = float(np.bincount(lab.ravel())[1:].max()) / n if k else 0
         r['cut'] = bool(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any() or m[:, :, 0].any() or m[:, :, -1].any() or (m & unk).any() or m[:, :, zlo].any() or m[:, :, zhi].any())
+        if not r['cut'] and bz:
+            zm = np.where(m.any((0, 1)))[0]; r['cut'] = any(a <= zm.max() and b >= zm.min() for a, b in bz)
         out['%s|%s' % (c['anatomy'], c['side'])] = r
     return out
 
