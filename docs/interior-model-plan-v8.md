@@ -1114,3 +1114,7 @@ Plumbing, memory and speed check passed; quality numbers are only a baseline (1,
 | val, mean leaf Dice | 0.25 | 0.05-0.21 sampled vs 0.21-0.37 ceiling |
 Both stages learn and fit easily on one L4 (memory leaves room for 16^3-token crops and larger windows). T1 sizing
 follows from these timings; it waits for the D1 rerun (streak fix), the full D4 cache and a cost table.
+- **D1 rerun with the connected streak rule done** (HF CPU, 27.5 min, commit 205ab53; 1,226 scans, 0 failed): unknown
+  from metal per affected scan now median 2.0 ml, max 163 ml (was 62 ml and 11.2 L). Same valley/ceiling (2,730 /
+  3,070 HU). labels_v3, label stats and brightness in the private repo are this version; the tree is to be rebuilt on
+  them before the full D4 cache.
