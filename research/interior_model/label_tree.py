@@ -245,10 +245,16 @@ def group_nodes(tree, parents, val):
     over its member muscles, as measured in musclemap_parents.json (not listed by hand): the group's voxels then mean
     "one of these, which one not given" and are scored as a set. The node keeps the group's label value; a leaf
     "<group>:other" stands for the part of the group no member covers (the group may hold muscles MuscleMap does not
-    name). Returns (tree, {other leaf: its new value}, {group: members})."""
+    name). The teacher merge's own record of what each teacher muscle was cut from (teacher_merge.PARENT: erector spinae
+    and transversospinalis from autochthon, psoas major from iliopsoas) is used the same way: where the teacher did
+    not run, those muscles are inside the group's voxels. Returns (tree, {other leaf: its new value}, {group: members})."""
+    from teacher_merge import PARENT
     groups = collections.defaultdict(list)
     for n, p in parents.items():
         if p.get('parent') is not None and not p.get('existing') and n in val and p.get('parent_name') in val: groups[p['parent_name']].append(n)
+    for m, g in PARENT.items():
+        for s in ('_left', '_right'):
+            if m + s in val and g + s in val and m + s not in groups[g + s]: groups[g + s].append(m + s)
     take = {m for ms in groups.values() for m in ms}
     found = {}
     def strip(nd):

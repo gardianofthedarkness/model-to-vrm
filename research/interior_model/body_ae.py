@@ -1,0 +1,92 @@
+"""T0/T1 of plan v8 14.20: the body autoencoder, tvae.py's patch transformer with the label tree's targets.
+
+Input: per voxel a target id from the body cache (body_cache.py: a leaf, a group node, outside, or a partial-label set;
+NONE = unknown), embedded (unknown has its own embedding, so the encoder sees "not known here"). Tokens are 16 mm cells
+(8^3 voxels at 2 mm), C latent numbers each (KL term as tvae). Output: logits over the leaves only. Loss: each voxel's
+target allows a set of leaves (one leaf for a named structure); the loss is -log of the probability the model puts on
+that set (plain cross-entropy for a leaf target), so a group voxel ("one of these muscles") is never charged for
+choosing among its members. Unknown voxels carry no loss. Node labels as their own classes is the alternative T1 asks
+about; this file is the leaf-set form.
+Helpers: crops of a cached scan, the set loss, and per-leaf Dice / accuracy for the gate of each stage."""
+import os, sys, json, math, numpy as np, torch, torch.nn as nn, torch.nn.functional as F_
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tvae import Block
+
+class BodyAE(nn.Module):
+    def __init__(s, n_targets, n_leaves, C=8, P=8, d=256, depth=8, heads=8, K=32):
+        super().__init__(); s.NT, s.NL, s.C, s.P, s.K = n_targets, n_leaves, C, P, K; s.kl = torch.zeros(())
+        s.emb = nn.Embedding(n_targets + 1, 16)                                            # last = unknown
+        s.patch = nn.Conv3d(16, d, P, stride=P)
+        s.enc = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.en = nn.LayerNorm(d); s.to_lat = nn.Linear(d, 2 * C)
+        s.from_lat = nn.Linear(C, d); s.dec = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.dn = nn.LayerNorm(d)
+        s.shuffle = nn.Linear(d, K * P ** 3); s.refine = nn.Conv3d(K, K, 3, padding=1); s.head = nn.Conv3d(K, n_leaves, 1)   # refine in K channels, then leaves (a 3^3 conv over all leaves cost 0.5 TFLOP per 64^3 crop)
+    def _lat(s, x):
+        h = s.patch(s.emb(x).permute(0, 4, 1, 2, 3)); g = tuple(h.shape[2:]); h = h.flatten(2).transpose(1, 2)
+        for b in s.enc: h = b(h, g)
+        mu, lv = s.to_lat(s.en(h)).chunk(2, -1); return mu, lv.clamp(-30, 20), g
+    def encode(s, x):
+        mu, lv, g = s._lat(x); return mu.transpose(1, 2).reshape(mu.shape[0], s.C, *g)
+    def decode(s, z):
+        B = z.shape[0]; g = tuple(z.shape[2:]); h = s.from_lat(z.flatten(2).transpose(1, 2))
+        for b in s.dec: h = b(h, g)
+        P = s.P; y = s.shuffle(s.dn(h)).view(B, *g, s.K, P, P, P).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(B, s.K, g[0] * P, g[1] * P, g[2] * P)
+        return s.head(F_.gelu(y + s.refine(y)))
+    def forward(s, x):
+        mu, lv, g = s._lat(x)
+        z = mu + torch.randn_like(mu) * (0.5 * lv).exp() if s.training else mu
+        s.kl = 0.5 * (mu.float() ** 2 + lv.float().exp() - 1 - lv.float()).sum(-1).mean()
+        return s.decode(z.transpose(1, 2).reshape(z.shape[0], s.C, *g))
+
+def set_loss(logits, tgt, U, none):
+    """mean over known voxels of -log P(target's leaf set). logits (B, NL, X, Y, Z); tgt (B, X, Y, Z) int64 target ids;
+    U (n_targets, NL) bool, the leaves each target allows"""
+    m = tgt != none
+    if not m.any(): return logits.sum() * 0
+    lp = F_.log_softmax(logits.float(), 1).permute(0, 2, 3, 4, 1)[m]                   # (n, NL)
+    allow = U[tgt[m]]
+    return -torch.logsumexp(lp.masked_fill(~allow, -1e4), -1).mean()
+
+def to_input(tgt, none, n_targets):
+    return torch.where(tgt == none, torch.full_like(tgt, n_targets), tgt)
+
+def crop(nodes, idx, size, rng, outside):
+    """a crop of size^3 tokens around a random body token (padded with outside where it leaves the scan)"""
+    F = 8; G = np.array(nodes.shape) // F; c = idx[rng.integers(len(idx))].astype(int)
+    lo = np.clip(c - size // 2, 0, np.maximum(G - size, 0)); out = np.full((size * F,) * 3, outside, np.uint16)
+    sl = tuple(slice(a * F, min((a + size) * F, n)) for a, n in zip(lo, nodes.shape)); part = nodes[sl]
+    out[tuple(slice(0, n) for n in part.shape)] = part; return out
+
+def scores(pred_leaf, tgt, U, leaf_of_target, nl, none):
+    """voxel accuracy on leaf targets, set accuracy on all known voxels, per-leaf Dice (leaf targets only)"""
+    m = tgt != none; t = tgt[m]; p = pred_leaf[m]
+    setok = U[t, p]; lt = leaf_of_target[t]; isl = lt >= 0
+    cm = np.bincount(lt[isl] * nl + p[isl], minlength=nl * nl).reshape(nl, nl)
+    tp = np.diag(cm); dice = {int(k): float(2 * tp[k] / (cm[k].sum() + cm[:, k].sum())) for k in np.flatnonzero(cm.sum(1) >= 10)}
+    return dict(set_acc=float(setok.mean()) if len(t) else None, leaf_acc=float((p[isl] == lt[isl]).mean()) if isl.any() else None, dice=dice, cm_rows=cm.sum(1))
+
+@torch.no_grad()
+def reconstruct(ae, nodes, n_targets, none, tile=8, dev='cuda', amp=torch.bfloat16, codes_only=False):
+    """whole scan through the autoencoder in tiles of tile^3 tokens (no overlap: 3D rotary positions are relative);
+    returns codes (C, gx, gy, gz) and, unless codes_only, the predicted leaf per voxel"""
+    F = 8; G = [n // F for n in nodes.shape]; code = torch.zeros((ae.C, *G)); pred = None if codes_only else np.zeros(nodes.shape, np.int16)
+    for i in range(0, G[0], tile):
+        for j in range(0, G[1], tile):
+            for k in range(0, G[2], tile):
+                sl = (slice(i * F, min(i + tile, G[0]) * F), slice(j * F, min(j + tile, G[1]) * F), slice(k * F, min(k + tile, G[2]) * F))
+                x = to_input(torch.tensor(nodes[sl].astype(np.int64), device=dev)[None], none, n_targets)
+                with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'):
+                    z = ae.encode(x); code[:, i:i + z.shape[2], j:j + z.shape[3], k:k + z.shape[4]] = z[0].float().cpu()
+                    if pred is not None: pred[sl] = ae.decode(z).argmax(1)[0].cpu().numpy()
+    return code, pred
+
+@torch.no_grad()
+def decode_grid(ae, code, tile=8, dev='cuda', amp=torch.bfloat16):
+    """codes (C, gx, gy, gz) -> predicted leaf per voxel, in tiles"""
+    F = 8; G = code.shape[1:]; pred = np.zeros([g * F for g in G], np.int16)
+    for i in range(0, G[0], tile):
+        for j in range(0, G[1], tile):
+            for k in range(0, G[2], tile):
+                z = code[:, i:i + tile, j:j + tile, k:k + tile][None].to(dev)
+                with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'):
+                    pred[i * F:(i + z.shape[2]) * F, j * F:(j + z.shape[3]) * F, k * F:(k + z.shape[4]) * F] = ae.decode(z).argmax(1)[0].cpu().numpy()
+    return pred

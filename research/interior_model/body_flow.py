@@ -1,0 +1,101 @@
+"""T0/T2 of plan v8 14.20: the body generator, flow matching over the body autoencoder's codes (flow_f1.Flow's design,
+extended for whole bodies as 14.16/14.17 set out).
+
+Tokens of one window (one bidirectional transformer, pre-norm):
+  interior  one per body token in the window: its noisy code, its own noise level t_i (diffusion forcing: during
+            training each token gets its own t, so the model learns to continue from any mix of finished and unfinished
+            tokens, which region-by-region generation needs), position relative to the window centre, and its place in
+            the skeleton: nearest bone segment (embedding) and coordinates in that segment's frame
+  shell     body tokens touching the outside: skin distance pooled 4^3 + share known (65), same positions
+  skeleton  one per bone segment of the scan: segment embedding + origin (relative to the window centre) and axes
+  source    one token: data source, age (may be unknown), sex (0 unknown)
+Windows: the W interior tokens nearest a random body token (W <= 4,000), the shell tokens inside the window's radius,
+all skeleton tokens. Loss: ||v - (z1 - z0)||^2 on interior tokens, z_t = (1 - t) z0 + t z1 per token.
+Sampling: all tokens of a window from noise with one shared t (Euler); the marginal tree loss on decoded output (F3)
+comes later."""
+import os, sys, math, numpy as np, torch, torch.nn as nn
+
+def fourier(x, freq):
+    a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
+
+class BodyFlow(nn.Module):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12):
+        super().__init__(); s.C = C; s.d = d
+        s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
+        s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
+        s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
+        s.zin = nn.Linear(C, d); s.tin = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
+        s.fin = nn.Sequential(nn.Linear(fdim, d), nn.SiLU(), nn.Linear(d, d))
+        s.kin = nn.Linear(12, d); s.src = nn.Embedding(nsrc, d); s.age = nn.Linear(2, d); s.sex = nn.Embedding(3, d)
+        s.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, d // 64, 4 * d, dropout=0.0, batch_first=True, norm_first=True, activation='gelu'), layers)
+        s.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out[1].weight); nn.init.zeros_(s.out[1].bias)
+    def temb(s, t):
+        f = torch.exp(-math.log(1e4) * torch.arange(32, device=t.device) / 32) * t[..., None] * 1e3; return s.tin(torch.cat([f.sin(), f.cos()], -1))
+    def place(s, pos, seg, segpos):
+        return s.pos(fourier(pos, s.fpos)) + s.seg(seg) + s.segp(fourier(segpos, s.fseg))
+    def forward(s, b):
+        """b: dict of batched tensors (B = 1 window per item, padded): zt (B,N,C), t (B,N), pos, seg, segpos, mask_i (B,N);
+        sfeat (B,M,65), spos, sseg, ssegpos, mask_s; skel (B,K,12), kseg, mask_k; src (B,), age (B,2), sex (B,)"""
+        hi = s.zin(b['zt']) + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos']) + s.kind.weight[0]
+        hs = s.fin(b['sfeat']) + s.place(b['spos'], b['sseg'], b['ssegpos']) + s.kind.weight[1]
+        hk = s.kin(b['skel']) + s.seg(b['kseg']) + s.kind.weight[2]
+        hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
+        h = torch.cat([hi, hs, hk, hf], 1)
+        pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
+        return s.out(s.enc(h, src_key_padding_mask=pad)[:, :hi.shape[1]])
+
+class Scan:
+    """one cached scan with its normalised codes: everything the windows need, as arrays"""
+    def __init__(s, z, code, mean, std, meta, nseg):
+        s.idx = z['idx'].astype(np.int64); s.feat = z['feat'].astype(np.float32); s.shell = z['shell'].astype(bool)
+        s.seg = np.where(z['seg'] < 0, nseg, z['seg']).astype(np.int64); s.segpos = z['segpos'].astype(np.float32)
+        s.skel = z['skel'].astype(np.float32); s.z1 = ((code[(slice(None),) + tuple(s.idx.T)].T - mean) / std).astype(np.float32)
+        s.cen = (s.idx * 8 + 3.5) * 2.0 / 100.0                                          # token centre, m
+        a = meta.get('age'); s.age = np.array([a / 100.0 if a else 0.0, 1.0 if a else 0.0], np.float32)
+        s.sex = {'m': 1, 'f': 2}.get((meta.get('sex') or '').lower()[:1], 0); s.src = 0
+
+def window(sc, W, rng, centre=None):
+    """the W interior tokens nearest a centre token, the shell tokens within that radius, all skeleton tokens"""
+    c = sc.cen[rng.integers(len(sc.cen)) if centre is None else centre]
+    d = np.linalg.norm(sc.cen - c, axis=1); order = np.argsort(d, kind='stable')[:W]; r = d[order[-1]]
+    sh = np.flatnonzero(sc.shell & (d <= r))
+    return order, sh, c
+
+def batch(items, dev):
+    """items: list of (scan, interior idx, shell idx, centre, z0, t) -> padded tensors"""
+    B = len(items); N = max(len(i[1]) for i in items); M = max(max(len(i[2]) for i in items), 1); K = max(max(len(i[0].skel) for i in items), 1)
+    C = items[0][0].z1.shape[1]
+    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), t=(B, N), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, 65), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
+    for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
+    for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K)).items(): out[k] = np.zeros(s, bool)
+    for b, (sc, ii, ss, c, z0, t) in enumerate(items):
+        n, m, k = len(ii), len(ss), len(sc.skel); z1 = sc.z1[ii]
+        out['zt'][b, :n] = (1 - t[:, None]) * z0 + t[:, None] * z1; out['v'][b, :n] = z1 - z0; out['t'][b, :n] = t
+        out['pos'][b, :n] = sc.cen[ii] - c; out['seg'][b, :n] = sc.seg[ii]; out['segpos'][b, :n] = sc.segpos[ii] / 10.0; out['mask_i'][b, :n] = True
+        out['sfeat'][b, :m] = sc.feat[ss]; out['spos'][b, :m] = sc.cen[ss] - c; out['sseg'][b, :m] = sc.seg[ss]; out['ssegpos'][b, :m] = sc.segpos[ss] / 10.0; out['mask_s'][b, :m] = True
+        if k:
+            out['skel'][b, :k] = np.c_[sc.skel[:, 1:4] - c * 10.0, sc.skel[:, 4:]]; out['kseg'][b, :k] = sc.skel[:, 0].astype(np.int64); out['mask_k'][b, :k] = True
+        out['src'][b] = sc.src; out['age'][b] = sc.age; out['sex'][b] = sc.sex
+    for b in range(B):                                                                   # padding positions of the segment ids
+        out['seg'][b, ~out['mask_i'][b]] = 0; out['sseg'][b, ~out['mask_s'][b]] = 0
+    return {k: torch.tensor(v, device=dev) for k, v in out.items()}
+
+def train_items(scans, W, B, rng, forcing=0.5):
+    """B windows; with probability `forcing` each token has its own t (diffusion forcing), else one shared t"""
+    items = []
+    for _ in range(B):
+        sc = scans[rng.integers(len(scans))]; ii, ss, c = window(sc, W, rng)
+        t = rng.random(len(ii)).astype(np.float32) if rng.random() < forcing else np.full(len(ii), rng.random(), np.float32)
+        items.append((sc, ii, ss, c, rng.standard_normal((len(ii), sc.z1.shape[1])).astype(np.float32), t))
+    return items
+
+@torch.no_grad()
+def sample(model, sc, ii, ss, c, steps, rng, dev, amp=torch.bfloat16):
+    """codes for the window's interior tokens from noise, Euler steps with one shared t; returns normalised codes"""
+    z = rng.standard_normal((len(ii), sc.z1.shape[1])).astype(np.float32)
+    for k in range(steps):
+        t = np.full(len(ii), k / steps, np.float32)
+        b = batch([(sc, ii, ss, c, z, t)], dev); b['zt'] = torch.tensor(z, device=dev)[None]           # zt given directly (z1 unknown at sampling)
+        with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'): v = model(b).float()[0].cpu().numpy()
+        z = z + v / steps
+    return z
