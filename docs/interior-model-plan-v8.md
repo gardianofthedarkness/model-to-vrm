@@ -1100,3 +1100,6 @@ P(target's leaf set); the decoder refines in 32 channels before the per-leaf pro
 cost 0.5 TFLOP per crop). `body_flow.py`: interior (noisy code, own t per token), shell, skeleton and source tokens;
 windows of the W nearest tokens; diffusion forcing half the time. `jobs/t0_body_job.py` runs the whole chain; a 30-step
 local run (GTX 1650) passed end to end. T0 runs on an HF L4 job (Colab tab did not respond).
+- **Streak fix measured (local, 4 scans):** keeping only odd voxels joined in-plane to the metal: s0115 11,129 -> 14.5 ml,
+  s0654 9,247 -> 60.5 ml, s0062 202 -> 4 ml, s1125 137 -> 17.5 ml; marks sit at the metal. Neither rule catches the faint
+  streak bands across s1125 (known limit). In d123_job.py; D1 rerun (HF CPU, ~30 min) before T1.

@@ -8,7 +8,7 @@
       the scanner ceiling is its own peak in the pooled brightness histogram of all scans, above a valley that parts it
       from bone; metal = blocks brighter than the valley that reach the peak (metal_artifacts.ceiling_metal). Streaks:
       on slices holding metal, voxels outside their label's central 99 % brightness range (from the first D1 run's
-      label_hu.json), widened one voxel in-plane (the head rule's interpolation across slices fails over the 120-160
+      label_hu.json) joined in-plane to the metal, widened one voxel in-plane (the head rule's interpolation across slices fails over the 120-160
       slices a hip prosthesis spans)
   D3  inputs for the label tree: label statistics (volume, presence, contact, co-occurrence; as label_stats.py) on all
       scans, and CT brightness per label (as label_hu_job.py) on adults
@@ -81,7 +81,9 @@ def one(c):
             sl = metal.any((0, 1)); Lo = out.astype(np.int64)
             odd = body & ((CT < G['hu_lo'][Lo]) | (CT > G['hu_hi'][Lo])) & sl[None, None, :]
             info.update(slices=int(sl.sum()), odd_share_metal_slices=round(float(odd.sum()) / max(1, int(body[:, :, sl].sum())), 4))
-            art = ndi.binary_dilation(metal | odd, structure=np.ones((3, 3, 1), bool)) & (body | metal)
+            lab, _ = ndi.label(metal | odd, structure=np.dstack([np.zeros((3, 3)), np.ones((3, 3)), np.zeros((3, 3))]).astype(bool))   # in-plane only
+            keep = np.unique(lab[metal]); near = np.isin(lab, keep[keep > 0])                # odd voxels joined in-plane to the metal (v3: all odd voxels of metal slices took up to 11 L on contrast scans)
+            art = ndi.binary_dilation(near, structure=np.ones((3, 3, 1), bool)) & (body | metal)
             info['artifact_voxels'] = int(art.sum())
         if art.any():
             hit = art & ~np.isin(out, G['bone']); out[hit] = 255; info['unknown_ml'] = round(float(hit.sum()) * 3.375e-3, 1)
