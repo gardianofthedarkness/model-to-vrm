@@ -46,6 +46,24 @@ def set_loss(logits, tgt, U, none):
     allow = U[tgt[m]]
     return -torch.logsumexp(lp.masked_fill(~allow, -1e4), -1).mean()
 
+def node_loss(logits, tgt, none):
+    """the T1 alternative: every target id (leaf, group node, outside, partial-label set) is its own class, plain
+    cross-entropy. logits (B, NT, X, Y, Z)"""
+    return F_.cross_entropy(logits.float(), torch.where(tgt == none, torch.full_like(tgt, -100), tgt), ignore_index=-100)
+
+def scores_any(pred, tgt, Uout, U, leaf_of_out, leaf_of_target, nl, none):
+    """scores for either form. pred: output class per voxel; Uout (n_out, NL): leaves each output class stands for
+    (identity for leaf outputs; a group or set output stands for all its leaves). A voxel counts as right for the set
+    accuracy when everything the output names lies inside what the target allows; Dice compares leaves only (a group
+    output names no single leaf, so it is a miss there)"""
+    m = tgt != none; t = tgt[m]; p = pred[m]
+    setok = ~(Uout[p] & ~U[t]).any(-1)
+    lt = leaf_of_target[t]; lp = leaf_of_out[p]; isl = lt >= 0
+    cm = np.bincount(lt[isl] * (nl + 1) + np.where(lp[isl] >= 0, lp[isl], nl), minlength=nl * (nl + 1)).reshape(nl, nl + 1)
+    tp = np.diag(cm[:, :nl]); dice = {int(k): float(2 * tp[k] / (cm[k].sum() + cm[:, k].sum())) for k in np.flatnonzero(cm.sum(1) >= 10)}
+    return dict(set_acc=float(setok.mean()) if len(t) else None, leaf_acc=float((lp[isl] == lt[isl]).mean()) if isl.any() else None, dice=dice,
+                group_output_share=float((lp < 0).mean()) if len(p) else None)
+
 def to_input(tgt, none, n_targets):
     return torch.where(tgt == none, torch.full_like(tgt, n_targets), tgt)
 
