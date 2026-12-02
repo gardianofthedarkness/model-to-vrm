@@ -1123,3 +1123,21 @@ follows from these timings; it waits for the D1 rerun (streak fix), the full D4 
   1,226 scans, 0 failed, 414 targets over 270 leaves; splits train 1,080 / val 57 / test 89 (TotalSegmentator's own;
   D5 held-out lists still to do); 8.34 M tokens in all, median 6,070 per scan, max 26,800 (windows of 4,000 cover it);
   13 thin slab scans have no bone segment (seg = none).
+
+**T1 result (Colab L4, 268 min, ~10 units; commit 8a0dbaa; 100 train / 20 val scans of body_cache_v1, 10k steps per
+arm, two arms at a time; private repo `t1_ae/`: ae.pt, result.json per arm, summary.json).** Whole val scans:
+| arm | set acc | leaf acc | mean leaf Dice | leaves with Dice < 0.5 | s/step (2 per L4) |
+|---|---|---|---|---|---|
+| 16 set | 92.7 % | 94.7 % | 0.758 | | 0.66 |
+| 32 set | 93.8 % | 95.5 % | 0.792 | 20 of 209 | 0.66 |
+| 64 set | **94.7 %** | **96.0 %** | **0.819** | 14 of 209 (median 0.877) | 0.53 |
+| 16 node | 92.1 % | 94.1 % | 0.754 | | 0.39 |
+| 32 node | 93.3 % | 95.0 % | 0.788 | | 0.37 |
+| 64 node | 93.9 % | 95.5 % | 0.803 | 20 of 209 | 0.37 |
+- Latent size: every doubling still pays (+0.034, +0.027 Dice for set); no plateau at 64, so 128 is worth one arm in T2.
+- Target form: set beats node at every size (+0.004 / +0.004 / +0.016 Dice), and node gives a group output on 9.9 % of
+  voxels (names no single leaf) where set gives none. Node is ~40 % faster per step, which does not outweigh this.
+- **Choice for T2: leaf-set loss, 64 channels per 16 mm token** (plus a 128 arm to find the plateau).
+- Failures are rare structures: hand bones (carpals, metacarpals, phalanges, right radius: Dice 0.0-0.1), right biceps
+  femoris short head 0.0, C2/C4 0.3-0.45. Few of the 100 training scans hold hands; the full 1,080 scans and sampling
+  crops by leaf rarity should be checked on these before blaming the latent.
