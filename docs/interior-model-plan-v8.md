@@ -1061,3 +1061,42 @@ eyelids); acceptable for game compartments; the head-only model MARROW-1.2 stays
   sibling of its members, not their parent (thigh_medial_compartment sits beside adductor longus; iliopsoas beside
   iliacus), so "muscle of this group, which one not given" cannot be scored as a set. Fix (to do): make each measured
   parent group an internal node over its member muscles, from musclemap_parents.json, not by hand.
+
+### 14.22 D1 v2, tree fix, D2 v2, body trainer and T0 (2026-12-02)
+
+**D1 v2 (HF CPU, 27.5 min, 1,226 scans, 0 failed; commits 3a701f7, 01319cc).** Two faults of the first run fixed:
+- *Existing names took wrong groups.* A name already in labels_v2t (trapezius, subscapularis, deltoid ...) took its
+  measured parent group in scans lacking the name; those parents were MuscleMap guesses outside the scan's body region
+  (right trapezius -> gluteus maximus, subscapularis -> hip / iliopsoas). Now an existing name only fills unnamed muscle.
+- *Sides decided apart.* Parents are now measured on both sides pooled (one kind of structure, as in the tree); the
+  splenius / semispinalis capitis left-right mismatch is gone.
+
+**D3 tree fix.** `label_tree.group_nodes`: each group label (quadriceps, thigh compartments, iliopsoas, autochthon)
+becomes the node over its members, from the measured MuscleMap parents plus the teacher merge's own record
+(teacher_merge.PARENT: erector spinae, transversospinalis -> autochthon; psoas major -> iliopsoas), with a leaf
+"<group>:other" for what no member covers. Rebuilt on D1 v2 data: 279 labels, all placed, 93 of 93 pairs siblings
+(`label_tree_v3/label_tree_groups.json`).
+
+**D2 v2, metal (measured on s0062, s1125 and two other scans first).** These resampled CTs show the scanner ceiling as
+its own peak in the brightness histogram, above a valley from bone. Rule: over all scans pooled, the ceiling peak is the
+bin rising most over the lowest count before it (3,070 HU), the valley that lowest count (2,730 HU); metal = blocks
+above the valley reaching the peak. Metal is found right (prostheses inside the femur labels, kept as bone; an outside
+object on s0011). Streaks: the head rule (interpolating across metal slices) marked whole slices over a hip prosthesis's
+120-160 slices, so streaks are now voxels outside their label's central 99 % brightness range on slices holding metal.
+**Still too wide:** 713 scans hold some ceiling voxels (median 1.8 ml: contrast, small implants); on contrast scans the
+brightness test fires over every metal slice, so the unknown volume has median 62 ml but 10 % of scans lose > 1 L
+(max 11 L, s0115). It only removes supervision (no wrong labels), so T0 goes ahead on it; before T1 the streak test
+should be limited to voxels connected in-plane to the metal (to be measured on s0115, s0654, s0910 first).
+
+**D4 body cache (`body_cache.py`, `jobs/body_cache_job.py`).** Targets: tree nodes, an outside leaf, and partial-label
+sets: where MuscleMap (outside mm_z or not run) or the trunk teacher did not run, an unnamed-muscle or lean voxel's
+target is exactly {its class + the names that source would have split it into} (the lowest common tree node was near the
+root for lean). Breasts are never hidden (the breast teacher ran on every chest scan). 414 targets over 270 leaves. 2 mm
+grid, 16 mm tokens, shell 64 + 1 features, nearest B0 segment and segment-frame coordinates per token, skeleton tokens.
+T0 cache: 20 scans (16 train, 4 val), 1.2 min, median 4,800 tokens, max 11,400.
+
+**Trainer.** `body_ae.py`: tvae's patch transformer, input = target ids (unknown embedded), output = leaves, loss = -log
+P(target's leaf set); the decoder refines in 32 channels before the per-leaf projection (a 3^3 conv over all 270 leaves
+cost 0.5 TFLOP per crop). `body_flow.py`: interior (noisy code, own t per token), shell, skeleton and source tokens;
+windows of the W nearest tokens; diffusion forcing half the time. `jobs/t0_body_job.py` runs the whole chain; a 30-step
+local run (GTX 1650) passed end to end. T0 runs on an HF L4 job (Colab tab did not respond).
