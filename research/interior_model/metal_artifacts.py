@@ -8,12 +8,22 @@ learn them).
            difference measured on clean slices (the normal slice-to-slice change, from the scan itself, not a set number).
 Returns the artifact mask (metal, streaks, one voxel widened in-plane). Downstream: artifact voxels are unknown, except
 where the labelling model says tooth or jaw bone (that identity stays).
-detect(A, body) -> (mask, info); A in HU indexed (x, y, z) with z the slice axis."""
+detect(A, body, metal=None) -> (mask, info); A in HU indexed (x, y, z) with z the slice axis. metal: a given metal mask
+(body CT, resampled: no flat ceiling, see ceiling_metal); None = the head rule (voxels at the scan's ceiling value).
+ceiling_metal(A, valley, ceiling): body CT rule (plan v8 14.22): the scanner ceiling shows as its own peak in the pooled
+brightness histogram of all scans, above a valley that separates it from bone; metal = connected blocks brighter than
+the valley that reach the ceiling peak (dense bone stays below it). valley and ceiling are measured once over all scans."""
 import numpy as np
 from scipy import ndimage as ndi
 
-def detect(A, body):
-    top = float(A.max()); metal = A >= top - 1e-3
+def ceiling_metal(A, valley, ceiling):
+    lab, n = ndi.label(A >= valley)
+    if n == 0: return np.zeros(A.shape, bool)
+    mx = ndi.maximum(A, lab, np.arange(1, n + 1))
+    return np.isin(lab, np.flatnonzero(np.asarray(mx) >= ceiling) + 1)
+
+def detect(A, body, metal=None):
+    if metal is None: top = float(A.max()); metal = A >= top - 1e-3
     lab, n = ndi.label(metal); sizes = np.bincount(lab.ravel())[1:]
     if n == 0 or sizes.max() < 8: return np.zeros(A.shape, bool), dict(metal_voxels=0, slices=0)
     metal = np.isin(lab, np.flatnonzero(sizes >= 8) + 1)
