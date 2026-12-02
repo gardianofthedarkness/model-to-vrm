@@ -1118,3 +1118,8 @@ follows from these timings; it waits for the D1 rerun (streak fix), the full D4 
   from metal per affected scan now median 2.0 ml, max 163 ml (was 62 ml and 11.2 L). Same valley/ceiling (2,730 /
   3,070 HU). labels_v3, label stats and brightness in the private repo are this version; the tree is to be rebuilt on
   them before the full D4 cache.
+- **Tree rebuilt and full D4 cache done** (2026-12-02). Tree on the rerun labels: 279 labels, all placed, 93 of 93 pairs
+  siblings, 10 groups (`label_tree_v3/label_tree_groups.json`). `body_cache_v1/` (HF CPU, 17.9 min, commit acf793f):
+  1,226 scans, 0 failed, 414 targets over 270 leaves; splits train 1,080 / val 57 / test 89 (TotalSegmentator's own;
+  D5 held-out lists still to do); 8.34 M tokens in all, median 6,070 per scan, max 26,800 (windows of 4,000 cover it);
+  13 thin slab scans have no bone segment (seg = none).
