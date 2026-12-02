@@ -1019,3 +1019,28 @@ card better, attention at 4,000 tokens costs more).
 atlas fit (14.18), VSDFullBody and hand/foot sets, cloth-simulation augmentation, gravity flag, the flesh runtime
 with ARDY. VolMusCo (arXiv 2611.36883, 9-tet muscles, code not released) is a candidate for the runtime's muscle
 representation once its code appears.
+
+### 14.21 Build note for D3-D4 and T0: what has to be written first (2026-12-02, for review)
+
+Correction to 14.20: D1 and D4 are not just runs. MuscleMap adds 76 new muscle names, so label ids pass 255 and labels_v3
+is uint16 (old ids kept, 255 still unknown, new names 256-331). The body trainer itself does not exist yet: the head stage
+has the patch-transformer autoencoder (tvae.py) and the shell-conditioned flow transformer (flow_f1.py / field_flow.py),
+but nothing for whole bodies. What is written, and what reuses what:
+
+**Done for D1-D3 inputs (commit 65e4d4a):** `musclemap_merge.py` (rule of 14.18 M2; each MuscleMap muscle's parent is
+measured, not listed: the labels_v2t label holding most of its voxels; an existing name such as erector spinae takes its
+parent group only in scans lacking that name, since the trunk teacher ran on 300 scans), `bone_labels.py` (D2: bone =
+part of the skeletal system in UBERON, or under "skeletal element" in the tree; 86 labels; metal artifacts keep these,
+other labels become unknown), `jobs/d123_job.py` (one CPU pass: merge, metal, label statistics, brightness per label).
+
+**To write (adapted from the head code; about 600-900 lines in all):**
+| Piece | What | Reuses |
+|---|---|---|
+| D3 tree | label_tree.py on labels_v3 plus the 151 heads' names (one tree for head and body); compartments become a cut of the tree, so body_compartments.py (hand groups) is not used for training | label_tree.py as is (uint16-safe); head label stats/brightness from the head repo |
+| D4 cache (`body_cache_job.py`, CPU) | per scan on one 2 mm grid (16 mm token = 8^3 voxels, the head's patch shape): node label per voxel, unknown mask, shell (signed distance pooled 4^3 + share known, as field_prep), per token its nearest bone segment and coordinates in that segment's frame (B0), source and region ids; heads resampled 1 -> 2 mm into the same form | field_prep.tokens_feats, body_frames.py |
+| autoencoder (`body_ae.py`) | tvae.py with the tree's classes; node labels as own classes vs leaf sets (T1's question); unknown voxels carry no loss; random crops of 16^3 tokens | tvae.py |
+| generator (`body_flow.py`) | flow_f1's transformer with windows of up to 4,000 tokens, shell tokens, skeleton tokens (segment embedding + frame coordinates), source token, per-token noise levels (diffusion forcing); velocity loss, marginal tree loss on the decoded output later (F3) | flow_f1.Flow, field_flow |
+| Colab runner | one script per stage, uploads every checkpoint and prediction, resumes | colab_runner.ipynb pattern |
+
+T0 then runs this whole chain on 20 scans (L4, ~1 unit). Head resampling to 2 mm costs the head detail below 2 mm (teeth,
+eyelids); acceptable for game compartments; the head-only model MARROW-1.2 stays the detail route.
