@@ -240,8 +240,50 @@ def build(labels, terms, hist, edges, spread, contact, T, untype=()):
         return dict(term=term, name=name or 'unnamed group', HU=med(mem), children=kids)
     return walk(root), repairs, noise
 
+def group_nodes(tree, parents, val):
+    """a group label (quadriceps_femoris_left, thigh_medial_compartment_left ...) that MuscleMap split becomes the node
+    over its member muscles, as measured in musclemap_parents.json (not listed by hand): the group's voxels then mean
+    "one of these, which one not given" and are scored as a set. The node keeps the group's label value; a leaf
+    "<group>:other" stands for the part of the group no member covers (the group may hold muscles MuscleMap does not
+    name). Returns (tree, {other leaf: its new value}, {group: members})."""
+    groups = collections.defaultdict(list)
+    for n, p in parents.items():
+        if p.get('parent') is not None and not p.get('existing') and n in val and p.get('parent_name') in val: groups[p['parent_name']].append(n)
+    take = {m for ms in groups.values() for m in ms}
+    found = {}
+    def strip(nd):
+        if 'leaf' in nd:
+            if nd['leaf'] in take: found[nd['leaf']] = nd; return None
+            return nd
+        kids = [k for k in (strip(c) for c in nd['children']) if k is not None]
+        if not kids: return None
+        if len(kids) == 1: return kids[0]
+        nd = dict(nd); nd['children'] = kids; return nd
+    tree = strip(tree)
+    nxt = max(val.values()) + 1; other = {}
+    def place(nd):
+        if 'leaf' in nd and nd['leaf'] in groups:
+            g = nd['leaf']; o = g + ':other'; other[o] = nxt + len(other)
+            return dict(name=g, group_label=g, HU=nd.get('HU'), term=None,
+                        children=[found[m] for m in sorted(groups[g])] + [dict(leaf=o, HU=nd.get('HU'))])
+        if 'children' in nd: nd = dict(nd); nd['children'] = [place(c) for c in nd['children']]
+        return nd
+    return place(tree), other, {g: sorted(m) for g, m in groups.items()}
+
+def training_form(tree, val):
+    """every node gets an id; each label value gets the path of node ids from the root to its node (a leaf, or the
+    group node for a group label)"""
+    nodes, paths = [], {}
+    def number(nd, path):
+        k = len(nodes); nodes.append(dict(id=k, name=nd.get('name', nd.get('leaf')), term=nd.get('term'), parent=path[-1] if path else None, HU=nd.get('HU')))
+        lab = nd.get('leaf', nd.get('group_label'))
+        if lab is not None: paths[lab] = path + [k]; nodes[-1]['label'] = lab; nodes[-1]['value'] = val[lab]; nodes[-1]['is_leaf'] = 'leaf' in nd
+        for c in nd.get('children', []): number(c, path + [k])
+    number(tree, [])
+    return nodes, paths
+
 if __name__ == '__main__':
-    """args: <label_ids_v2.json> <ts_snomed.csv> <uberon.obo (the full release: uberon-basic drops the intersection_of lines that mark region-defined classes)> <label_stats.json> <label_hu.json> <out json>"""
+    """args: <label_ids_v2.json> <ts_snomed.csv> <uberon.obo (the full release: uberon-basic drops the intersection_of lines that mark region-defined classes)> <label_stats.json> <label_hu.json> <out json> [musclemap_parents.json]"""
     import numpy as np
     idf, snf, obo, statf, huf, outf = sys.argv[1:7]
     J = json.load(open(idf)); ids, classes = J['ids'], J['classes']
@@ -265,15 +307,12 @@ if __name__ == '__main__':
     if lone: tree, repairs, tau = build(labels, terms, hist, np.array(H['edges'], float), spread, contact, T, untype=set(lone))
     out = dict(tree=tree, repairs=repairs, noise_HU=tau, leaves={l: dict(terms=[(t, T[t]['name']) for t in terms[l]], how=how.get(l), value=val[l]) for l in labels},
                no_term=[l for l in labels if not terms[l]], missing_brightness=sorted(set(val) - set(labels)))
-    # training form: every node gets an id; each label value gets the path of node ids from the root to its leaf
-    nodes, paths = [], {}
-    def number(nd, path):
-        k = len(nodes); nodes.append(dict(id=k, name=nd.get('name', nd.get('leaf')), term=nd.get('term'), parent=path[-1] if path else None, HU=nd.get('HU')))
-        if 'leaf' in nd: paths[nd['leaf']] = path + [k]; nodes[-1]['label'] = nd['leaf']; nodes[-1]['value'] = val[nd['leaf']]
-        for c in nd.get('children', []): number(c, path + [k])
-    number(tree, [])
-    sib = {}
-    for l, pth in paths.items(): sib[l] = pth[-2] if len(pth) > 1 else None
+    if len(sys.argv) > 7:
+        tree, other, groups = group_nodes(tree, json.load(open(sys.argv[7])), val); val.update(other)
+        out['tree'] = tree; out['groups'] = groups; out['other_leaves'] = other
+    nodes, paths = training_form(tree, val)
+    sib = {}; grp = {n['id'] for n in nodes if n.get('label') is not None and not n.get('is_leaf')}
+    for l, pth in paths.items(): up = [k for k in pth[:-1] if k not in grp]; sib[l] = up[-1] if up else None     # a group node is part of its label, not a split of sides
     pairs = [(l, l[:-5] + '_right') for l in paths if l.endswith('_left') and l[:-5] + '_right' in paths]
     out['checks'] = dict(labels=len(paths), all_labels_placed=sorted(set(val) - set(paths)) == [],
                          left_right_pairs=len(pairs), pairs_not_siblings=[a for a, b in pairs if sib[a] != sib[b]],

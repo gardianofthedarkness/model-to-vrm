@@ -145,8 +145,10 @@ if __name__ == '__main__':
             else: Hall += r[0]; Hb += r[1]; mx.append(r[2])
     cen = (E2[:-1] + E2[1:]) / 2; Hall[-1] = 0                                             # overflow bin left out
     bmed = cen[np.searchsorted(np.cumsum(Hb) / Hb.sum(), 0.5)]; mmed = float(np.median(mx))
-    rng = (cen > bmed) & (cen < mmed)
-    vi = int(np.argmin(np.where(rng, Hall, np.inf))); ci = vi + int(np.argmax(Hall[vi:]))
+    # the ceiling peak: above the bone median, the bin that rises most over the lowest count before it (bone's tail
+    # falls to a valley, the ceiling peak rises out of it); the valley is that lowest count
+    i0 = int(np.searchsorted(cen, bmed)); low = np.minimum.accumulate(np.maximum(Hall[i0:], 0.5))
+    ci = i0 + int(np.argmax(Hall[i0:] / low)); vi = i0 + int(np.argmin(Hall[i0:ci + 1]))
     valley, ceiling = float(E2[vi]), float(E2[ci])
     log('metal rule: bone median %.0f, median scan max %.0f -> valley %.0f HU, ceiling peak %.0f HU' % (bmed, mmed, valley, ceiling))
     hu1 = json.load(open(hf_hub_download(repo, 'label_hu_v3/label_hu.json', repo_type='dataset')))           # first D1 run
