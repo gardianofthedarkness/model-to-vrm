@@ -1044,3 +1044,20 @@ other labels become unknown), `jobs/d123_job.py` (one CPU pass: merge, metal, la
 
 T0 then runs this whole chain on 20 scans (L4, ~1 unit). Head resampling to 2 mm costs the head detail below 2 mm (teeth,
 eyelids); acceptable for game compartments; the head-only model MARROW-1.2 stays the detail route.
+
+**Results 2026-12-02.**
+- **D1 done** (HF CPU, 42 min, commit 65e4d4a): labels_v3 for all 1,226 scans, 0 failed, 906 with MuscleMap merged; 263
+  names (76 new, ids 256-331, uint16). Measured parents match anatomy: vasti and rectus femoris -> quadriceps; hamstrings
+  -> posterior compartment; adductors, gracilis, pectineus, obturator externus -> medial compartment; iliacus, psoas ->
+  iliopsoas; thoracolumbar multifidus -> transversospinalis; TFL, piriformis, gemelli, biceps short head -> no group.
+  Private repo `labels_v3/` (+ notes.json, musclemap_parents.json), `label_tree_v3/label_stats.json`, `label_hu_v3/`.
+- **D2 failed, not applied**: the head rule (metal = voxels at the scan's saturation ceiling) finds nothing in these body
+  CTs: they were resampled, so there is no saturation plateau (scan maxima 978-30,571 HU, median 3,262; s0062 3,399,
+  s1125 3,514, both 0 metal voxels). labels_v3 carries no metal mask; D2 can be added later as an unknown overlay
+  without redoing D1. Needs its own rule, measured first (e.g. connected volume above the brightest bone of the same
+  scan, checked on s0062 / s1125 against clean scans).
+- **D3 tree built** (local, uploaded `label_tree_v3/label_tree.json`): 269 labels, 419 nodes, all placed, 93 of 93
+  left/right pairs siblings; alone at the root: atrial appendage, kidney cysts, brain. **Fault:** a group label is a
+  sibling of its members, not their parent (thigh_medial_compartment sits beside adductor longus; iliopsoas beside
+  iliacus), so "muscle of this group, which one not given" cannot be scored as a set. Fix (to do): make each measured
+  parent group an internal node over its member muscles, from musclemap_parents.json, not by hand.
