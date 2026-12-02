@@ -1103,3 +1103,14 @@ local run (GTX 1650) passed end to end. T0 runs on an HF L4 job (Colab tab did n
 - **Streak fix measured (local, 4 scans):** keeping only odd voxels joined in-plane to the metal: s0115 11,129 -> 14.5 ml,
   s0654 9,247 -> 60.5 ml, s0062 202 -> 4 ml, s1125 137 -> 17.5 ml; marks sit at the metal. Neither rule catches the faint
   streak bands across s1125 (known limit). In d123_job.py; D1 rerun (HF CPU, ~30 min) before T1.
+
+**T0 result (HF L4, 18 min, ~$0.25; 16 train / 4 val scans; private repo `t0_body/`: checkpoints, codes, samples, results.json).**
+Plumbing, memory and speed check passed; quality numbers are only a baseline (1,500 steps each on 16 scans).
+| | autoencoder (crops 8^3 tokens, batch 4) | generator (38.5 M, windows 4,000 tokens, batch 2) |
+|---|---|---|
+| speed / memory on L4 | 0.33 s/step, 7.5 GB | 0.35 s/step, 4.5 GB |
+| last loss | set NLL 0.80 (KL 41) | velocity 0.63 |
+| val, voxel in an allowed leaf set | 77-89 % (whole scans) | 35-53 % sampled vs 66-81 % autoencoder ceiling (same window) |
+| val, mean leaf Dice | 0.25 | 0.05-0.21 sampled vs 0.21-0.37 ceiling |
+Both stages learn and fit easily on one L4 (memory leaves room for 16^3-token crops and larger windows). T1 sizing
+follows from these timings; it waits for the D1 rerun (streak fix), the full D4 cache and a cost table.
