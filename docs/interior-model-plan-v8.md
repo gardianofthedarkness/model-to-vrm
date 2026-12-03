@@ -1161,3 +1161,18 @@ tunnels / cavities (Betti numbers) of truth and reconstruction, thickness (large
   choose between a cheap connectivity term and clDice / skeleton recall; (3) thin structures (< 16 mm token) go to the
   finer detail stage (Stage 2) rather than a bigger code everywhere. The label tree stays: it decides what a voxel may
   be named when a source labels coarsely; topology only judges shape within a label.
+- **What the extra pieces and holes are** (`t1_islands.py`, 64:set, 6 val scans, 609 named-structure pairs, 18 min local):
+  - *Stray islands* (touch no true voxel of their label): in 89 % of pairs, 10,650 in all, but specks: median 2 voxels,
+    90 % <= 8 voxels (2x2x2), none as large as one token; 0.5 % of predicted volume. They sit far from their structure
+    (median 9 cm, 90th pct 33 cm): scattered wrong labels inside other tissue, not ragged edges. Without them the
+    piece count is wrong in 24 % of pairs instead of 84 %.
+  - *Real splits* (one true piece broken into >= 2): 15 % of named pairs, 107 in all, mostly in sheets and long thin
+    structures (latissimus dorsi, psoas, obliques, serratus, pectoralis, costal cartilages, portal vein). The diffuse
+    classes (gas, fat, unnamed lean) split far more, but their truth is fragmented itself.
+  - *Extra cavities*: pinholes, median 1 voxel, max 17.
+- **Choice of topology terms for T2:** (1) splits -> Skeleton Recall loss (Kirchhoff et al. 2024, open code in nnU-Net,
+  cheap: a precomputed skeleton of the truth, recall on it), only on labels whose truth is one piece in that scan, so
+  FOV cuts and naturally fragmented classes are left out; clDice if that is not enough. (2) islands and pinholes are too
+  small to move Dice and need no loss term: nnU-Net-style post-processing (keep the pieces connected to the main
+  structure, fill cavities the label does not have), with the choice to apply it per label made on validation data as
+  nnU-Net does. Betti-matching loss is not needed.
