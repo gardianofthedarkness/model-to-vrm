@@ -1176,3 +1176,19 @@ tunnels / cavities (Betti numbers) of truth and reconstruction, thickness (large
   small to move Dice and need no loss term: nnU-Net-style post-processing (keep the pieces connected to the main
   structure, fill cavities the label does not have), with the choice to apply it per label made on validation data as
   nnU-Net does. Betti-matching loss is not needed.
+
+**D5 done and T1b prepared (2026-12-03).**
+- **D5 held-out list** (`d5_heldout.py` -> `research/interior_model/data/heldout_body_v1.json`, also in the private
+  repo): 60 body scans, 20 per region from the skeleton tokens (trunk 591 scans in all, pelvis-legs 114, whole 446),
+  TotalSegmentator test split first, then val, then train (pelvis-legs: 10 test + 4 val + 6 train), women and men
+  alternating, spread over age. Heads keep the head model's test split; the elf shell is not training data. Every body
+  job drops these scans from training (none were in T1's 100).
+- **Skeleton maps** (`body_skel.py` -> `body_skel_v1/`, local CPU, ~7 s per scan): per voxel the leaf whose tubed
+  skeleton (skimage 3D thinning, tubed by one voxel as in Kirchhoff et al.) passes there, only for leaves that are one
+  piece in that scan's truth; skeletons stay inside their leaf, so one uint16 map per scan holds them all.
+- **Trainer** (`body_ae.py`, `jobs/t1_ae_job.py`): arm flags r = leaf-balanced crops (a leaf drawn uniformly, then a
+  token holding it), s = Skeleton Recall loss (weight 1 as in the paper; set form only); SPLIT reuses an earlier run's
+  scans. Local smoke (3 arms x 30 steps, GTX 1650) passed end to end.
+- **Eval** (`t1_eval.py`): cc3d / edt instead of scipy, plus the Dice after each clean-up candidate (largest piece,
+  filled cavities, both) so the clean-up is chosen per leaf on validation data.
+- **T1b arms** (T1's 100/20 scans, 10k steps; T1's 64:set is the baseline): 64:set:r, 64:set:rs, 128:set:rs.

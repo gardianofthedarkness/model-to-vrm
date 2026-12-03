@@ -67,12 +67,36 @@ def scores_any(pred, tgt, Uout, U, leaf_of_out, leaf_of_target, nl, none):
 def to_input(tgt, none, n_targets):
     return torch.where(tgt == none, torch.full_like(tgt, n_targets), tgt)
 
-def crop(nodes, idx, size, rng, outside):
-    """a crop of size^3 tokens around a random body token (padded with outside where it leaves the scan)"""
-    F = 8; G = np.array(nodes.shape) // F; c = idx[rng.integers(len(idx))].astype(int)
+def crop(nodes, idx, size, rng, outside, centre=None, extra=None, extra_fill=None):
+    """a crop of size^3 tokens around a random body token, or around token `centre` (grid coordinates), padded with
+    outside where it leaves the scan; `extra` (same shape as nodes, e.g. the skeleton map) is cropped alike"""
+    F = 8; G = np.array(nodes.shape) // F; c = (idx[rng.integers(len(idx))] if centre is None else np.asarray(centre)).astype(int)
     lo = np.clip(c - size // 2, 0, np.maximum(G - size, 0)); out = np.full((size * F,) * 3, outside, np.uint16)
     sl = tuple(slice(a * F, min((a + size) * F, n)) for a, n in zip(lo, nodes.shape)); part = nodes[sl]
-    out[tuple(slice(0, n) for n in part.shape)] = part; return out
+    out[tuple(slice(0, n) for n in part.shape)] = part
+    if extra is None: return out
+    ex = np.full((size * F,) * 3, extra_fill, extra.dtype); ex[tuple(slice(0, n) for n in part.shape)] = extra[sl]; return out, ex
+
+def leaf_tokens(nodes, lot, none, n_leaves):
+    """for leaf-balanced crops: (token grid coordinates, leaf) for every token holding at least one voxel of the leaf"""
+    F = 8; G = np.array(nodes.shape) // F; n = nodes[:G[0] * F, :G[1] * F, :G[2] * F]
+    tl = np.where(n != none, lot[np.minimum(n, len(lot) - 1).astype(np.int64)], -1)
+    tok = (np.arange(G[0])[:, None, None] * G[1] + np.arange(G[1])[None, :, None]) * G[2] + np.arange(G[2])[None, None, :]
+    tok = np.broadcast_to(tok[:, None, :, None, :, None], (G[0], F, G[1], F, G[2], F)).reshape(tl.shape)
+    m = tl >= 0; u = np.unique(tok[m].astype(np.int64) * n_leaves + tl[m])
+    t, l = u // n_leaves, u % n_leaves
+    return np.stack([t // (G[1] * G[2]), (t // G[2]) % G[1], t % G[2]], 1).astype(np.int16), l.astype(np.int16)
+
+def skel_recall_loss(logits, skel, none):
+    """Skeleton Recall loss (Kirchhoff et al. 2024): for every leaf with skeleton voxels in the batch, 1 - (soft recall of
+    its tubed skeleton), averaged over those leaves. logits (B, NL, X, Y, Z) over leaves; skel (B, X, Y, Z) leaf index on
+    skeleton voxels, `none` elsewhere"""
+    m = skel != none
+    if not m.any(): return logits.sum() * 0
+    p = torch.softmax(logits.movedim(1, -1)[m].float(), -1)                              # (n, NL), skeleton voxels only
+    k = skel[m].long(); pk = p.gather(1, k[:, None])[:, 0]
+    nl = logits.shape[1]; hit = torch.zeros(nl, device=p.device).index_add_(0, k, pk); cnt = torch.zeros(nl, device=p.device).index_add_(0, k, torch.ones_like(pk))
+    used = cnt > 0; return 1 - (hit[used] / cnt[used]).mean()
 
 def scores(pred_leaf, tgt, U, leaf_of_target, nl, none):
     """voxel accuracy on leaf targets, set accuracy on all known voxels, per-leaf Dice (leaf targets only)"""
