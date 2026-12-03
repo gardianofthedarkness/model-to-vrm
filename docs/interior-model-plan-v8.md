@@ -1141,3 +1141,23 @@ arm, two arms at a time; private repo `t1_ae/`: ae.pt, result.json per arm, summ
 - Failures are rare structures: hand bones (carpals, metacarpals, phalanges, right radius: Dice 0.0-0.1), right biceps
   femoris short head 0.0, C2/C4 0.3-0.45. Few of the 100 training scans hold hands; the full 1,080 scans and sampling
   crops by leaf rarity should be checked on these before blaming the latent.
+
+**T1 per-structure check (local GTX 1650, 2.9 h; `t1_eval.py`, `t1_eval_report.py`; private repo `t1_ae/eval/`).**
+64:set and 64:node on the 20 val scans and 40 train scans (the 65 train scans holding a leaf of the rarest quarter come
+first). For every leaf in every scan: Dice, surface Dice (boundary within one 2 mm step), 95 % surface distance, pieces /
+tunnels / cavities (Betti numbers) of truth and reconstruction, thickness (largest inscribed diameter), volume.
+- **Spread (64:set, val, 2,091 leaf-scan pairs):** Dice mean 0.855, median 0.914, worst tenth below 0.676, sd 0.185;
+  surface Dice mean 0.910 (worst tenth 0.786). Train: median 0.928, worst tenth 0.767. Set beats node again on the spread.
+- **Two different failure causes.** Thickness predicts the gradual losses (Spearman 0.73 with val Dice; volume 0.66;
+  structures under about 10 mm across sit at 0.4-0.8). The total failures (Dice ~0) are all leaves held by 3-6 training
+  scans (hand bones, right radius/ulna, one muscle head), and hand bones fail on training scans too (phalanges 0.00),
+  so the crops almost never land on them: a sampling problem, not only a latent problem. Rarity in general barely
+  matters (Spearman 0.12) once a leaf is in more than ~15 scans.
+- **Topology is broken in a consistent direction:** the reconstruction has more pieces than the truth in 84 % of pairs
+  (stray islands; the truth itself has > 1 piece in 20 %), extra tunnels in 43 %, extra cavities in 35 %; fewer of each
+  only 6 / 16 / 5 %. Island sizes were not measured yet (speckles vs real splits).
+- **For T2:** (1) crops sampled by leaf rarity; (2) a topology term aimed at extra pieces and holes, compared to each
+  scan's own truth (no blanket "no holes": vertebrae have a canal, FOV cuts split ribs); measure island sizes first to
+  choose between a cheap connectivity term and clDice / skeleton recall; (3) thin structures (< 16 mm token) go to the
+  finer detail stage (Stage 2) rather than a bigger code everywhere. The label tree stays: it decides what a voxel may
+  be named when a source labels coarsely; topology only judges shape within a label.
