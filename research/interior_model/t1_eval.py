@@ -57,7 +57,7 @@ def predictor(root, arm, NT, NL, lot, NONE):
     from body_ae import BodyAE, reconstruct
     amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     ck = torch.load(os.path.join(root, arm, 'ae.pt'), map_location='cpu', weights_only=False)
-    ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to('cuda'); ae.load_state_dict(ck['state_dict']); ae.eval()
+    ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False), P=ck.get('P', 8), nref=ck.get('nref', 1)).to('cuda'); ae.load_state_dict(ck['state_dict']); ae.eval()
     lo = np.arange(NL) if ck['form'] == 'set' else lot[:NT]
     return lambda c, n: lo[reconstruct(ae, n, NT, NONE, dev='cuda', amp=amp)[1].astype(np.int64)]
 

@@ -53,10 +53,11 @@ def arm_main(arm, cdir, out, tr, va):
         from bm3d_loss import BettiMatching3DLoss; BM = BettiMatching3DLoss(filtration='superlevel', sigmoid=False)
     S, BS, CROP, KLW = E('STEPS', 10000), E('BS', 4), E('CROP', 8), E('KLW', 1e-4)
     rng = np.random.default_rng(0); torch.manual_seed(0)
-    ae = BodyAE(NT, nout, C=C, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), curve='k' in flags).to(dev)
+    P = 4 if '8' in flags else 8; NREF = 3 if 'f' in flags else 1                  # flag 8: 8 mm tokens; flag f: deeper 2 mm refiner
+    ae = BodyAE(NT, nout, C=C, P=P, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), curve='k' in flags, nref=NREF).to(dev)
     opt = torch.optim.AdamW(ae.parameters(), lr=3e-4, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-4, total_steps=S, pct_start=0.05)
     os.makedirs(out, exist_ok=True); hist = []; hist_s = []; tt = time.time(); torch.cuda.reset_peak_memory_stats()
-    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st, curve='k' in flags, d=E('AE_D', 256), depth=E('AE_DEPTH', 8)), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
+    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st, curve='k' in flags, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), P=P, nref=NREF), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
     for step in range(1, S + 1):
         if 'r' in flags:
             j = rng.integers(len(leaves_present), size=BS); w = starts[j] + (rng.random(BS) * counts[j]).astype(int)

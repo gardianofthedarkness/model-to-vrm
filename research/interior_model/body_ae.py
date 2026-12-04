@@ -13,13 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tvae import Block
 
 class BodyAE(nn.Module):
-    def __init__(s, n_targets, n_leaves, C=8, P=8, d=256, depth=8, heads=8, K=32, curve=False):
+    def __init__(s, n_targets, n_leaves, C=8, P=8, d=256, depth=8, heads=8, K=32, curve=False, nref=1):
         super().__init__(); s.NT, s.NL, s.C, s.P, s.K = n_targets, n_leaves, C, P, K; s.kl = torch.zeros(()); s.medial = None
         s.emb = nn.Embedding(n_targets + 1, 16)                                            # last = unknown
         s.patch = nn.Conv3d(16, d, P, stride=P)
         s.enc = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.en = nn.LayerNorm(d); s.to_lat = nn.Linear(d, 2 * C)
         s.from_lat = nn.Linear(C, d); s.dec = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.dn = nn.LayerNorm(d)
         s.shuffle = nn.Linear(d, K * P ** 3); s.refine = nn.Conv3d(K, K, 3, padding=1); s.head = nn.Conv3d(K, n_leaves, 1)
+        s.refine_more = nn.ModuleList([nn.Sequential(nn.Conv3d(K, K, 3, padding=1), nn.GELU(), nn.Conv3d(K, K, 3, padding=1)) for _ in range(nref - 1)])   # deeper 2 mm refiner (arm flag f)
         s.curve_head = nn.Conv3d(K, 1, 1) if curve else None                              # medial field: 1 on a structure's centre line, 0 at its wall   # refine in K channels, then leaves (a 3^3 conv over all leaves cost 0.5 TFLOP per 64^3 crop)
     def _lat(s, x):
         h = s.patch(s.emb(x).permute(0, 4, 1, 2, 3)); g = tuple(h.shape[2:]); h = h.flatten(2).transpose(1, 2)
@@ -32,6 +33,7 @@ class BodyAE(nn.Module):
         for b in s.dec: h = b(h, g)
         P = s.P; y = s.shuffle(s.dn(h)).view(B, *g, s.K, P, P, P).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(B, s.K, g[0] * P, g[1] * P, g[2] * P)
         f = F_.gelu(y + s.refine(y))
+        for r in s.refine_more: f = F_.gelu(f + r(f))
         if s.curve_head is not None: s.medial = s.curve_head(f)[:, 0]
         return s.head(f)
     def forward(s, x):
@@ -166,21 +168,21 @@ def scores(pred_leaf, tgt, U, leaf_of_target, nl, none):
 def reconstruct(ae, nodes, n_targets, none, tile=8, dev='cuda', amp=torch.bfloat16, codes_only=False):
     """whole scan through the autoencoder in tiles of tile^3 tokens (no overlap: 3D rotary positions are relative);
     returns codes (C, gx, gy, gz) and, unless codes_only, the predicted leaf per voxel"""
-    F = 8; G = [n // F for n in nodes.shape]; code = torch.zeros((ae.C, *G)); pred = None if codes_only else np.zeros(nodes.shape, np.int16)
+    F = 8; G = [n // F for n in nodes.shape]; q = F // ae.P; code = torch.zeros((ae.C, *[g * q for g in G])); pred = None if codes_only else np.zeros(nodes.shape, np.int16)
     for i in range(0, G[0], tile):
         for j in range(0, G[1], tile):
             for k in range(0, G[2], tile):
                 sl = (slice(i * F, min(i + tile, G[0]) * F), slice(j * F, min(j + tile, G[1]) * F), slice(k * F, min(k + tile, G[2]) * F))
                 x = to_input(torch.tensor(nodes[sl].astype(np.int64), device=dev)[None], none, n_targets)
                 with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'):
-                    z = ae.encode(x); code[:, i:i + z.shape[2], j:j + z.shape[3], k:k + z.shape[4]] = z[0].float().cpu()
+                    z = ae.encode(x); code[:, i * q:i * q + z.shape[2], j * q:j * q + z.shape[3], k * q:k * q + z.shape[4]] = z[0].float().cpu()
                     if pred is not None: pred[sl] = ae.decode(z).argmax(1)[0].cpu().numpy()
     return code, pred
 
 @torch.no_grad()
 def decode_grid(ae, code, tile=8, dev='cuda', amp=torch.bfloat16):
     """codes (C, gx, gy, gz) -> predicted leaf per voxel, in tiles"""
-    F = 8; G = code.shape[1:]; pred = np.zeros([g * F for g in G], np.int16)
+    F = ae.P; G = code.shape[1:]; tile = tile * (8 // F); pred = np.zeros([g * F for g in G], np.int16)        # tile: in 16 mm cache tokens
     for i in range(0, G[0], tile):
         for j in range(0, G[1], tile):
             for k in range(0, G[2], tile):
