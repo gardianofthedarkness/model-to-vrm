@@ -5,14 +5,13 @@ size, thickness (largest inscribed diameter) and how many training scans hold it
 the training scans: a leaf that fails on both is a capacity / resolution limit, one that fails only on validation is
 too rare to generalise. Also the Dice after each clean-up candidate (largest piece, filled cavities, both) so the
 clean-up can be chosen per leaf on validation data. Inputs: a local copy of body_cache_v1 and t1_ae/<arm>/ae.pt.
-usage: t1_eval.py <data dir> <arm> [<arm> ...]   (writes <data dir>/t1_eval.json; env WORKERS, NTRAIN_EVAL)"""
-import os, sys, json, time, numpy as np, torch
+usage: t1_eval.py <data dir> <arm> [<arm> ...]   (writes <data dir>/t1_eval.json; env WORKERS, NTRAIN_EVAL, SPLITS, SHARD i/n, OUTNAME)"""
+import os, sys, json, time, numpy as np   # torch only in main(): pool workers re-import this file on Windows
 from multiprocessing import Pool
 from scipy import ndimage as ndi
 from skimage.measure import euler_number
 import cc3d, edt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from body_ae import BodyAE, reconstruct
 
 def topo(m):
     """Betti numbers of a binary volume: b0 pieces (26-connected), b2 enclosed cavities (6-connected background not
@@ -48,6 +47,8 @@ def leaf_metrics(job):
     return R
 
 def main():
+    import torch
+    from body_ae import BodyAE, reconstruct
     D = sys.argv[1]; arms = sys.argv[2:]; dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     I = json.load(open(os.path.join(D, 'body_cache_v1', 'index.json'))); sp = json.load(open(os.path.join(D, 't1_ae', 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
@@ -74,19 +75,24 @@ def main():
         ae = BodyAE(NT, ck['nout'], C=ck['C']).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
         AE[arm] = (ae, np.arange(NL) if ck['form'] == 'set' else lot[:NT])
     rows = []; t0 = time.time(); pool = Pool(int(os.environ.get('WORKERS', 10)))
-    for split, scans in (('val', sp['val']), ('train', tr)):
+    SPL = os.environ.get('SPLITS', 'val,train').split(','); sh, ns = map(int, os.environ.get('SHARD', '0/1').split('/'))   # e.g. SPLITS=train SHARD=1/3
+    for split, scans in ((s_, l_[sh::ns]) for s_, l_ in (('val', sp['val']), ('train', tr)) if s_ in SPL):
         for c in scans:
-            n = Z(c); tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1); M = tl >= 0
-            PL = {a: np.where(M, lo[reconstruct(ae, n, NT, NONE, dev=dev, amp=amp)[1].astype(np.int64)], -2) for a, (ae, lo) in AE.items()}
-            jobs = []
-            for k in np.flatnonzero(np.bincount(tl[M], minlength=NL) >= 10):
-                T = tl == k; U_ = T.copy()
-                for p in PL.values(): U_ |= p == k
-                bb = tuple(slice(max(s.start - 2, 0), s.stop + 2) for s in ndi.find_objects(U_.astype(np.uint8))[0])
-                jobs.append((T[bb], {a: p[bb] == k for a, p in PL.items()}, mm))
-                rows.append(dict(scan=c, split=split, leaf=I['leaf_names'][k], fam=fam[k], freq=int(freq[k])))
-            for r, res in zip(rows[len(rows) - len(jobs):], pool.map(leaf_metrics, jobs)): r.update(res)
+            n = Z(c); tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1).astype(np.int16); M = tl >= 0
+            PL = {a: np.where(M, lo[reconstruct(ae, n, NT, NONE, dev=dev, amp=amp)[1].astype(np.int64)], -2).astype(np.int16) for a, (ae, lo) in AE.items()}
+            new = []
+            def gen():                                                               # crops made one at a time as workers ask (all at once ran out of memory)
+                for k in np.flatnonzero(np.bincount(tl[M], minlength=NL) >= 10):
+                    T = tl == k; U_ = T.copy()
+                    for p in PL.values(): U_ |= p == k
+                    bb = tuple(slice(max(s.start - 2, 0), s.stop + 2) for s in ndi.find_objects(U_.astype(np.uint8))[0])
+                    new.append(dict(scan=c, split=split, leaf=I['leaf_names'][k], fam=fam[k], freq=int(freq[k])))
+                    yield (T[bb], {a: p[bb] == k for a, p in PL.items()}, mm)
+            res = list(pool.imap(leaf_metrics, gen()))
+            for r, x in zip(new, res): r.update(x)
+            rows += new
             print('%s %s %d rows %.0fs' % (split, c, len(rows), time.time() - t0), flush=True)
-    json.dump(rows, open(os.path.join(D, 't1_eval.json'), 'w'))
+            json.dump(rows, open(os.path.join(D, os.environ.get('OUTNAME', 't1_eval.json')), 'w'))                       # after every scan: a crash keeps what is done
+    json.dump(rows, open(os.path.join(D, os.environ.get('OUTNAME', 't1_eval.json')), 'w'))
 
 if __name__ == '__main__': main()

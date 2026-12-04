@@ -4,11 +4,10 @@ distance from the true structure. Every truth piece covered by two or more recon
 cavity of the reconstruction that does not meet a truth cavity is an extra hole (size). Sizes are also given relative to
 the structure's volume, so no size threshold is set by hand.
 usage: t1_islands.py <data dir> <arm> <n val scans>   (writes <data dir>/t1_islands_<arm>.json)"""
-import os, sys, json, time, numpy as np, torch
+import os, sys, json, time, numpy as np   # torch only in main(): pool workers re-import this file on Windows
 from multiprocessing import Pool
 from scipy import ndimage as ndi
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from body_ae import BodyAE, reconstruct
 K26 = np.ones((3, 3, 3))
 
 def cavities(m):
@@ -36,6 +35,8 @@ def leaf(job):
     return R
 
 def main():
+    import torch
+    from body_ae import BodyAE, reconstruct
     D, arm, NV = sys.argv[1], sys.argv[2], int(sys.argv[3]); dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     I = json.load(open(os.path.join(D, 'body_cache_v1', 'index.json'))); sp = json.load(open(os.path.join(D, 't1_ae', 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
