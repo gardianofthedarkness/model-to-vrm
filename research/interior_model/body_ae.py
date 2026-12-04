@@ -116,13 +116,22 @@ class SoftSkeletonize(nn.Module):
         return sk
 
 _SKEL = SoftSkeletonize()
-def cldice_loss(logits, leaf_tgt, skel, none, smooth=1.0):
+def cldice_loss(logits, leaf_tgt, skel, none, smooth=1.0, drawn=None):
     """clDice (Shit et al. 2021) per leaf, for the leaves with a truth skeleton in the batch (body_skel_v1: leaves that
     are one piece in the scan): topology precision = share of the predicted soft skeleton inside the true leaf, topology
     sensitivity = share of the true skeleton covered by the predicted probability; loss 1 - their harmonic mean,
     averaged over leaves. Penalises splits (sensitivity) and stray/hollow shapes (precision) together. smooth as in
     clDice. logits (B, NL, X, Y, Z); leaf_tgt (B, X, Y, Z) leaf index or -1 (group / unknown / other); skel as in
     skel_recall_loss"""
+    if drawn is not None:                                                                 # leaf-balanced crops: only the leaf each crop was drawn
+        k = torch.as_tensor(drawn, device=logits.device)                                  # for (all leaves at once ran an A100 out of memory)
+        st = (skel.long() == k[:, None, None, None]).float()[:, None]; ok = st.sum((1, 2, 3, 4)) > 0
+        if not ok.any(): return logits.sum() * 0
+        p = torch.stack([torch.softmax(logits[i].float(), 0)[j] for i, j in enumerate(drawn)])[:, None]
+        t = (leaf_tgt == k[:, None, None, None]).float()[:, None]; sp = _SKEL(p); known = (leaf_tgt >= 0)[:, None].float()
+        tprec = ((sp * t).sum((1, 2, 3, 4)) + smooth) / ((sp * known).sum((1, 2, 3, 4)) + smooth)
+        tsens = ((st * p).sum((1, 2, 3, 4)) + smooth) / (st.sum((1, 2, 3, 4)) + smooth)
+        return (1 - 2 * tprec * tsens / (tprec + tsens))[ok].mean()
     m = skel != none
     if not m.any(): return logits.sum() * 0
     L = torch.unique(skel[m].long())

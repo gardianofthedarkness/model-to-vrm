@@ -70,7 +70,7 @@ def arm_main(arm, cdir, out, tr, va):
         lt = torch.where(x == NONE, torch.full_like(x, -1), lot_t[x.clamp(max=NT - 1)])                     # leaf per voxel, -1 for group / unknown
         sk = torch.tensor(np.stack([q[1] for q in cr]).astype(np.int64), device=dev) if SK else None
         if 's' in flags: sr = skel_recall_loss(lg, sk, NONE); loss = loss + sr; extra += sr.item()
-        if 'c' in flags: cl = cldice_loss(lg, lt, sk, NONE); loss = loss + cl; extra += cl.item()
+        if 'c' in flags: cl = cldice_loss(lg, lt, sk, NONE, drawn=drawn); loss = loss + cl; extra += cl.item()
         if BM is not None:
             pk = torch.stack([torch.softmax(lg[i].float(), 0)[k] for i, k in enumerate(drawn)])[:, None]
             bm = BM(pk, (lt == torch.tensor(drawn, device=dev)[:, None, None, None]).float()[:, None]); loss = loss + bm; extra += bm.item()   # the library's loss as is
