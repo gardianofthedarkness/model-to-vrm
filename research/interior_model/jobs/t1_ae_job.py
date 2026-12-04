@@ -128,7 +128,7 @@ if __name__ == '__main__':
     arms = E('ARMS', '16:set,32:set,64:set,16:node,32:node,64:node').split(','); SKD = E('SKEL', 'body_skel_v1')
     if not LOCAL:
         from huggingface_hub import snapshot_download
-        sk = ['%s/%s.npz' % (SKD, c) for c in tr] if any('s' in (a.split(':') + ['', ''])[2] for a in arms) else []
+        sk = ['%s/%s.npz' % (SKD, c) for c in tr] if any(set('sc') & set((a.split(':') + ['', ''])[2]) for a in arms) else []   # skeletons: skeleton loss and clDice
         cdir = os.path.join(snapshot_download(repo, repo_type='dataset', allow_patterns=['%s/%s.npz' % (CACHE, c) for c in tr + va] + [CACHE + '/index.json'] + sk, max_workers=16), CACHE)
     json.dump(dict(cdir=cdir, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     log('train', len(tr), 'val', len(va), 'scans; tokens train', sum(S[c].get('tokens', 0) for c in tr))
@@ -167,7 +167,7 @@ if __name__ == '__main__':
         HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='T1 summary', ignore_patterns=['*.tmp'])
     log('SUMMARY', json.dumps(summ))
     if E('SCORE', 0):                                                                     # per-structure scores and pieces breakdown, here (the GPU machine), not locally
-        names = [a.replace(':', '_') for a in todo]; senv = dict(os.environ, CACHE_DIR=cdir, AE_ROOT=os.path.abspath(OUT), SPLITS='val', OUTNAME='eval_val.json', WORKERS=str(os.cpu_count()))
+        names = [a.replace(':', '_') for a in todo if os.path.exists(os.path.join(OUT, a.replace(':', '_'), 'ae.pt'))]; senv = dict(os.environ, CACHE_DIR=cdir, AE_ROOT=os.path.abspath(OUT), SPLITS='val', OUTNAME='eval_val.json', WORKERS=str(os.cpu_count()))
         senv.pop('ARM', None); C_D = os.environ['CODE_DIR']
         subprocess.run([sys.executable, '-u', os.path.join(C_D, 't1_eval.py'), os.path.abspath(OUT)] + names, env=senv)
         for a in names: subprocess.run([sys.executable, '-u', os.path.join(C_D, 't1_islands.py'), os.path.abspath(OUT), a, str(len(va))], env=senv)
