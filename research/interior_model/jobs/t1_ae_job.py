@@ -4,7 +4,11 @@
 """T1 of plan v8 14.20: the body autoencoder's design test. Arms: latent size (channels per 16 mm token) x target form
 (set: outputs are the tree's leaves, a group or partial-label voxel is scored as its leaf set; node: every target id is
 its own class, plain cross-entropy), optional flags after a second colon (T1b): r = leaf-balanced crops (a leaf drawn
-uniformly, then one of the tokens holding it), s = Skeleton Recall loss on body_skel_v1 (body_skel.py; set form only).
+uniformly, then one of the tokens holding it), s = Skeleton Recall loss on body_skel_v1 (body_skel.py; set form only);
+topology test (T1c): c = clDice per leaf with a truth skeleton, b = Betti matching 3D (Stucki et al. 2024; the C++ matcher
+built here, loss from github.com/ProninEgorDm/TopologyLosses) on the leaf each leaf-balanced crop was drawn for (needs r),
+k = curve head (extra output: the medial field, 1 on a structure's centre line, 0 at its wall). SCORE=1: after training,
+per-structure scores (t1_eval.py) and the speck / split / hole breakdown (t1_islands.py) on the validation scans, in the job.
 Scans of the D5 held-out list (data/heldout_body_v1.json) are never trained on. Same scans, crops, steps and seed for every arm; arms run as parallel processes
 on one GPU (PAR at a time). Each arm: train, then reconstruct whole validation scans and score them (set accuracy,
 leaf accuracy, per-leaf Dice, share of voxels given a group output). The autoencoder bounds every later score, so this
@@ -30,36 +34,50 @@ def load(cdir, names):
 
 def arm_main(arm, cdir, out, tr, va):
     """one arm, in its own process"""
-    import torch
-    from body_ae import BodyAE, set_loss, node_loss, to_input, crop, scores_any, reconstruct, leaf_tokens, skel_recall_loss
+    import torch, torch.nn.functional as F_
+    from body_ae import BodyAE, set_loss, node_loss, to_input, crop, scores_any, reconstruct, leaf_tokens, skel_recall_loss, cldice_loss, medial_target
     C, form, flags = (arm.split(':') + [''])[:3]; C = int(C); dev = 'cuda'; AMP = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     I, NT, NL, U, lot, Z = load(cdir, tr + va); NONE, OUTS = I['none'], I['outside']
     nout = NL if form == 'set' else NT
     Uout = U if form == 'node' else np.eye(NL, dtype=bool); lout = lot if form == 'node' else np.arange(NL)
     Ut = torch.tensor(U, device=dev)
-    SK = {c: np.load(os.path.join(os.path.dirname(cdir.rstrip('/')), E('SKEL', 'body_skel_v1'), c + '.npz'))['skel'] for c in tr} if 's' in flags else None
+    SK = {c: np.load(os.path.join(os.path.dirname(cdir.rstrip('/')), E('SKEL', 'body_skel_v1'), c + '.npz'))['skel'] for c in tr} if ('s' in flags or 'c' in flags) else None
     if 'r' in flags:                                                                     # leaf -> (scan, token) pairs
         pairs = [(i, *leaf_tokens(Z[c]['nodes'], lot, NONE, NL)) for i, c in enumerate(tr)]
         L_all = np.concatenate([p[2] for p in pairs]); S_all = np.concatenate([np.full(len(p[2]), p[0]) for p in pairs]); T_all = np.concatenate([p[1] for p in pairs])
         order = np.argsort(L_all, kind='stable'); L_all, S_all, T_all = L_all[order], S_all[order], T_all[order]
         leaves_present, starts, counts = np.unique(L_all, return_index=True, return_counts=True)
+    lot_t = torch.tensor(lot, device=dev)
+    BM = None
+    if 'b' in flags:
+        from bm3d_loss import BettiMatching3DLoss; BM = BettiMatching3DLoss(filtration='superlevel', sigmoid=False)
     S, BS, CROP, KLW = E('STEPS', 10000), E('BS', 4), E('CROP', 8), E('KLW', 1e-4)
     rng = np.random.default_rng(0); torch.manual_seed(0)
-    ae = BodyAE(NT, nout, C=C, d=E('AE_D', 256), depth=E('AE_DEPTH', 8)).to(dev)
+    ae = BodyAE(NT, nout, C=C, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), curve='k' in flags).to(dev)
     opt = torch.optim.AdamW(ae.parameters(), lr=3e-4, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-4, total_steps=S, pct_start=0.05)
     os.makedirs(out, exist_ok=True); hist = []; hist_s = []; tt = time.time(); torch.cuda.reset_peak_memory_stats()
-    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
+    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st, curve='k' in flags, d=E('AE_D', 256), depth=E('AE_DEPTH', 8)), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
     for step in range(1, S + 1):
         if 'r' in flags:
             j = rng.integers(len(leaves_present), size=BS); w = starts[j] + (rng.random(BS) * counts[j]).astype(int)
-            pick = [(tr[S_all[q]], T_all[q]) for q in w]
-        else: pick = [(c, None) for c in rng.choice(tr, BS)]
+            pick = [(tr[S_all[q]], T_all[q]) for q in w]; drawn = [int(L_all[q]) for q in w]
+        else: pick = [(c, None) for c in rng.choice(tr, BS)]; drawn = None
         cr = [crop(Z[c]['nodes'], Z[c]['idx'], CROP, rng, OUTS, centre=ce, extra=SK[c] if SK else None, extra_fill=NONE) for c, ce in pick]
         x = torch.tensor(np.stack([q[0] if SK else q for q in cr]).astype(np.int64), device=dev); ae.train()
         with torch.autocast('cuda', dtype=AMP): lg = ae(to_input(x, NONE, NT))
         nll = set_loss(lg, x, Ut, NONE) if form == 'set' else node_loss(lg, x, NONE)
-        loss = nll + KLW * ae.kl
-        if SK: sr = skel_recall_loss(lg, torch.tensor(np.stack([q[1] for q in cr]).astype(np.int64), device=dev), NONE); loss = loss + sr; hist_s.append(sr.item())
+        loss = nll + KLW * ae.kl; extra = 0.0
+        lt = torch.where(x == NONE, torch.full_like(x, -1), lot_t[x.clamp(max=NT - 1)])                     # leaf per voxel, -1 for group / unknown
+        sk = torch.tensor(np.stack([q[1] for q in cr]).astype(np.int64), device=dev) if SK else None
+        if 's' in flags: sr = skel_recall_loss(lg, sk, NONE); loss = loss + sr; extra += sr.item()
+        if 'c' in flags: cl = cldice_loss(lg, lt, sk, NONE); loss = loss + cl; extra += cl.item()
+        if BM is not None:
+            pk = torch.stack([torch.softmax(lg[i].float(), 0)[k] for i, k in enumerate(drawn)])[:, None]
+            bm = BM(pk, (lt == torch.tensor(drawn, device=dev)[:, None, None, None]).float()[:, None]); loss = loss + bm; extra += bm.item()   # the library's loss as is
+        if ae.curve_head is not None:
+            mt = torch.tensor(np.stack([medial_target(q) for q in lt.cpu().numpy()]), device=dev); mk = ~torch.isnan(mt)
+            if mk.any(): cv = F_.mse_loss(torch.sigmoid(ae.medial.float())[mk], mt[mk]); loss = loss + cv; extra += cv.item()
+        if extra: hist_s.append(extra)
         opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(ae.parameters(), 1.0); opt.step(); sched.step(); hist.append(nll.item())
         if step % 500 == 0 or step == 1: log(arm, 'step %d nll %.4f skel %.4f kl %.1f | %.3f s/step | peak %.1f GB' % (step, np.mean(hist[-500:]), np.mean(hist_s[-500:]) if hist_s else 0.0, float(ae.kl), (time.time() - tt) / step, torch.cuda.max_memory_allocated() / 1e9))
         if step % 2000 == 0: save(step)
@@ -81,8 +99,16 @@ if __name__ == '__main__':
     CACHE, OUT = E('CACHE', 'body_cache_v1'), E('OUT', 't1_ae'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'data/heldout_body_v1.json'): os.makedirs(os.path.dirname('code/' + f) or 'code', exist_ok=True); urllib.request.urlretrieve(raw + f, 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 't1_eval.py', 't1_islands.py', 'data/heldout_body_v1.json'): os.makedirs(os.path.dirname('code/' + f) or 'code', exist_ok=True); urllib.request.urlretrieve(raw + f, 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
+    if not os.environ.get('ARM'):                                                           # parent: extra packages, Betti matcher build
+        arms0 = E('ARMS', '').split(',')
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'edt', 'connected-components-3d', 'scikit-image', 'scipy'], check=True)
+        if any('b' in (a.split(':') + ['', ''])[2] for a in arms0) and not os.path.exists(os.path.join(os.environ['CODE_DIR'], 'bm3d_loss.py')):
+            urllib.request.urlretrieve('https://raw.githubusercontent.com/ProninEgorDm/TopologyLosses/fcbd0edbd0f7d87c3856cfcff2715a950696946b/src/topologysegmentation/losses/vendor/bm3d/loss.py', os.path.join(os.environ['CODE_DIR'], 'bm3d_loss.py'))
+            subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'pybind11', 'cmake'], check=True); bd = os.path.abspath('bm3d')
+            subprocess.run('git clone -q https://github.com/nstucki/Betti-Matching-3D %s && cd %s && git checkout -q db623be7456ae451beb422af3bbcea94e9863a8f && mkdir -p build && cd build && cmake -Dpybind11_DIR=$(%s -m pybind11 --cmakedir) -DPython_EXECUTABLE=%s .. > /dev/null && make -j8 > /dev/null' % (bd, bd, sys.executable, sys.executable), shell=True, check=True)
+            os.environ['PYTHONPATH'] = os.path.join(bd, 'build') + os.pathsep + os.environ.get('PYTHONPATH', ''); log('Betti matcher built')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):                                                              # child process: one arm
         sp = json.load(open(os.path.join(OUT, 'split.json'))); arm_main(os.environ['ARM'], sp['cdir'], os.path.join(OUT, os.environ['ARM'].replace(':', '_')), sp['train'], sp['val']); sys.exit(0)
@@ -98,7 +124,7 @@ if __name__ == '__main__':
     if os.environ.get('SPLIT'):                                                          # reuse an earlier run's scans (comparable arms)
         from huggingface_hub import hf_hub_download
         f = os.environ['SPLIT'] if LOCAL else hf_hub_download(repo, os.environ['SPLIT'], repo_type='dataset'); sp0 = json.load(open(f))
-        tr = [c for c in sp0['train'] if c not in held]; va = sp0['val']; log('split from', os.environ['SPLIT'], 'train', len(tr), 'val', len(va))
+        tr = [c for c in sp0['train'] if c not in held][:ntr]; va = sp0['val'][:nva]; log('split from', os.environ['SPLIT'], 'train', len(tr), 'val', len(va))
     arms = E('ARMS', '16:set,32:set,64:set,16:node,32:node,64:node').split(','); SKD = E('SKEL', 'body_skel_v1')
     if not LOCAL:
         from huggingface_hub import snapshot_download
@@ -140,3 +166,12 @@ if __name__ == '__main__':
         from huggingface_hub import HfApi
         HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='T1 summary', ignore_patterns=['*.tmp'])
     log('SUMMARY', json.dumps(summ))
+    if E('SCORE', 0):                                                                     # per-structure scores and pieces breakdown, here (the GPU machine), not locally
+        names = [a.replace(':', '_') for a in todo]; senv = dict(os.environ, CACHE_DIR=cdir, AE_ROOT=os.path.abspath(OUT), SPLITS='val', OUTNAME='eval_val.json', WORKERS=str(os.cpu_count()))
+        senv.pop('ARM', None); C_D = os.environ['CODE_DIR']
+        subprocess.run([sys.executable, '-u', os.path.join(C_D, 't1_eval.py'), os.path.abspath(OUT)] + names, env=senv)
+        for a in names: subprocess.run([sys.executable, '-u', os.path.join(C_D, 't1_islands.py'), os.path.abspath(OUT), a, str(len(va))], env=senv)
+        log('scored', names)
+        if repo and not LOCAL:
+            from huggingface_hub import HfApi
+            HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='T1 scores', ignore_patterns=['*.tmp'])

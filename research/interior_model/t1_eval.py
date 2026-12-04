@@ -50,7 +50,7 @@ def main():
     import torch
     from body_ae import BodyAE, reconstruct
     D = sys.argv[1]; arms = sys.argv[2:]; dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    I = json.load(open(os.path.join(D, 'body_cache_v1', 'index.json'))); sp = json.load(open(os.path.join(D, 't1_ae', 'split.json')))
+    I = json.load(open(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), 'index.json'))); sp = json.load(open(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
     lot = np.full(NT + 1, -1, np.int64)
     for k, l in enumerate(I['leaves']): lot[l] = k
@@ -60,7 +60,7 @@ def main():
         while P[ch[-1]] is not None: ch.append(P[ch[-1]])
         return names[ch[-3]] if len(ch) >= 3 else names[ch[0]]
     fam = [family(l) for l in I['leaves']]
-    Z = lambda c: np.load(os.path.join(D, 'body_cache_v1', c + '.npz'))['nodes']
+    Z = lambda c: np.load(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), c + '.npz'))['nodes']
     freq = np.zeros(NL, int)
     for c in sp['train']:
         n = Z(c); t = np.where(n == NONE, -1, lot[np.minimum(n, NT).astype(np.int64)]); cnt = np.bincount(t[t >= 0], minlength=NL); freq += cnt >= 10
@@ -71,8 +71,8 @@ def main():
     print('train scans evaluated', len(tr), 'holding rare leaves', len(hold), flush=True)
     AE = {}
     for arm in arms:
-        ck = torch.load(os.path.join(D, 't1_ae', arm, 'ae.pt'), map_location='cpu', weights_only=False)
-        ae = BodyAE(NT, ck['nout'], C=ck['C']).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
+        ck = torch.load(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, 'ae.pt'), map_location='cpu', weights_only=False)
+        ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
         AE[arm] = (ae, np.arange(NL) if ck['form'] == 'set' else lot[:NT])
     rows = []; t0 = time.time(); pool = Pool(int(os.environ.get('WORKERS', 10)))
     SPL = os.environ.get('SPLITS', 'val,train').split(','); sh, ns = map(int, os.environ.get('SHARD', '0/1').split('/'))   # e.g. SPLITS=train SHARD=1/3

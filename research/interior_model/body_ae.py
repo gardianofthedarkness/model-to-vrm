@@ -13,13 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tvae import Block
 
 class BodyAE(nn.Module):
-    def __init__(s, n_targets, n_leaves, C=8, P=8, d=256, depth=8, heads=8, K=32):
-        super().__init__(); s.NT, s.NL, s.C, s.P, s.K = n_targets, n_leaves, C, P, K; s.kl = torch.zeros(())
+    def __init__(s, n_targets, n_leaves, C=8, P=8, d=256, depth=8, heads=8, K=32, curve=False):
+        super().__init__(); s.NT, s.NL, s.C, s.P, s.K = n_targets, n_leaves, C, P, K; s.kl = torch.zeros(()); s.medial = None
         s.emb = nn.Embedding(n_targets + 1, 16)                                            # last = unknown
         s.patch = nn.Conv3d(16, d, P, stride=P)
         s.enc = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.en = nn.LayerNorm(d); s.to_lat = nn.Linear(d, 2 * C)
         s.from_lat = nn.Linear(C, d); s.dec = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.dn = nn.LayerNorm(d)
-        s.shuffle = nn.Linear(d, K * P ** 3); s.refine = nn.Conv3d(K, K, 3, padding=1); s.head = nn.Conv3d(K, n_leaves, 1)   # refine in K channels, then leaves (a 3^3 conv over all leaves cost 0.5 TFLOP per 64^3 crop)
+        s.shuffle = nn.Linear(d, K * P ** 3); s.refine = nn.Conv3d(K, K, 3, padding=1); s.head = nn.Conv3d(K, n_leaves, 1)
+        s.curve_head = nn.Conv3d(K, 1, 1) if curve else None                              # medial field: 1 on a structure's centre line, 0 at its wall   # refine in K channels, then leaves (a 3^3 conv over all leaves cost 0.5 TFLOP per 64^3 crop)
     def _lat(s, x):
         h = s.patch(s.emb(x).permute(0, 4, 1, 2, 3)); g = tuple(h.shape[2:]); h = h.flatten(2).transpose(1, 2)
         for b in s.enc: h = b(h, g)
@@ -30,7 +31,9 @@ class BodyAE(nn.Module):
         B = z.shape[0]; g = tuple(z.shape[2:]); h = s.from_lat(z.flatten(2).transpose(1, 2))
         for b in s.dec: h = b(h, g)
         P = s.P; y = s.shuffle(s.dn(h)).view(B, *g, s.K, P, P, P).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(B, s.K, g[0] * P, g[1] * P, g[2] * P)
-        return s.head(F_.gelu(y + s.refine(y)))
+        f = F_.gelu(y + s.refine(y))
+        if s.curve_head is not None: s.medial = s.curve_head(f)[:, 0]
+        return s.head(f)
     def forward(s, x):
         mu, lv, g = s._lat(x)
         z = mu + torch.randn_like(mu) * (0.5 * lv).exp() if s.training else mu
@@ -97,6 +100,50 @@ def skel_recall_loss(logits, skel, none):
     k = skel[m].long(); pk = p.gather(1, k[:, None])[:, 0]
     nl = logits.shape[1]; hit = torch.zeros(nl, device=p.device).index_add_(0, k, pk); cnt = torch.zeros(nl, device=p.device).index_add_(0, k, torch.ones_like(pk))
     used = cnt > 0; return 1 - (hit[used] / cnt[used]).mean()
+
+class SoftSkeletonize(nn.Module):
+    """soft skeleton by iterated min/max pooling, from clDice (Shit et al., CVPR 2021; github.com/jocpae/clDice, MIT),
+    3D branch only; num_iter as clDice's loss uses it (10)"""
+    def __init__(s, num_iter=10): super().__init__(); s.num_iter = num_iter
+    def erode(s, x):
+        return torch.min(torch.min(-F_.max_pool3d(-x, (3, 1, 1), 1, (1, 0, 0)), -F_.max_pool3d(-x, (1, 3, 1), 1, (0, 1, 0))), -F_.max_pool3d(-x, (1, 1, 3), 1, (0, 0, 1)))
+    def dilate(s, x): return F_.max_pool3d(x, 3, 1, 1)
+    def open(s, x): return s.dilate(s.erode(x))
+    def forward(s, x):
+        sk = F_.relu(x - s.open(x))
+        for _ in range(s.num_iter):
+            x = s.erode(x); d = F_.relu(x - s.open(x)); sk = sk + F_.relu(d - sk * d)
+        return sk
+
+_SKEL = SoftSkeletonize()
+def cldice_loss(logits, leaf_tgt, skel, none, smooth=1.0):
+    """clDice (Shit et al. 2021) per leaf, for the leaves with a truth skeleton in the batch (body_skel_v1: leaves that
+    are one piece in the scan): topology precision = share of the predicted soft skeleton inside the true leaf, topology
+    sensitivity = share of the true skeleton covered by the predicted probability; loss 1 - their harmonic mean,
+    averaged over leaves. Penalises splits (sensitivity) and stray/hollow shapes (precision) together. smooth as in
+    clDice. logits (B, NL, X, Y, Z); leaf_tgt (B, X, Y, Z) leaf index or -1 (group / unknown / other); skel as in
+    skel_recall_loss"""
+    m = skel != none
+    if not m.any(): return logits.sum() * 0
+    L = torch.unique(skel[m].long())
+    p = torch.softmax(logits.float(), 1)[:, L]                                           # (B, nL, X, Y, Z)
+    t = (leaf_tgt[:, None] == L[None, :, None, None, None]).float(); st = (skel.long()[:, None] == L[None, :, None, None, None]).float()
+    sp = _SKEL(p)
+    known = (leaf_tgt >= 0)[:, None].float()                                              # predicted skeleton charged only where the truth is a named leaf
+    tprec = ((sp * t).sum((0, 2, 3, 4)) + smooth) / ((sp * known).sum((0, 2, 3, 4)) + smooth)
+    tsens = ((st * p).sum((0, 2, 3, 4)) + smooth) / (st.sum((0, 2, 3, 4)) + smooth)
+    return (1 - 2 * tprec * tsens / (tprec + tsens)).mean()
+
+def medial_target(leaf_crop):
+    """curve head target for one crop (numpy): per leaf voxel its distance to the leaf's wall over the largest such
+    distance of that leaf in the crop (1 on the centre line, ~0 at the wall); NaN where no leaf (no loss)"""
+    import edt
+    from scipy import ndimage as ndi
+    lab = (leaf_crop + 1).astype(np.uint32); d = edt.edt(lab, black_border=False).astype(np.float32)
+    ids = np.unique(lab[lab > 0]); out = np.full(lab.shape, np.nan, np.float32)
+    if len(ids):
+        mx = np.zeros(int(lab.max()) + 1, np.float32); mx[ids] = ndi.maximum(d, lab, ids); m = lab > 0; out[m] = d[m] / np.maximum(mx[lab[m]], 1e-6)
+    return out
 
 def scores(pred_leaf, tgt, U, leaf_of_target, nl, none):
     """voxel accuracy on leaf targets, set accuracy on all known voxels, per-leaf Dice (leaf targets only)"""

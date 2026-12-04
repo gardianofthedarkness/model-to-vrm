@@ -38,15 +38,15 @@ def main():
     import torch
     from body_ae import BodyAE, reconstruct
     D, arm, NV = sys.argv[1], sys.argv[2], int(sys.argv[3]); dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    I = json.load(open(os.path.join(D, 'body_cache_v1', 'index.json'))); sp = json.load(open(os.path.join(D, 't1_ae', 'split.json')))
+    I = json.load(open(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), 'index.json'))); sp = json.load(open(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
     lot = np.full(NT + 1, -1, np.int64)
     for k, l in enumerate(I['leaves']): lot[l] = k
-    ck = torch.load(os.path.join(D, 't1_ae', arm, 'ae.pt'), map_location='cpu', weights_only=False)
-    ae = BodyAE(NT, ck['nout'], C=ck['C']).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval(); lo = np.arange(NL) if ck['form'] == 'set' else lot[:NT]
+    ck = torch.load(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, 'ae.pt'), map_location='cpu', weights_only=False)
+    ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval(); lo = np.arange(NL) if ck['form'] == 'set' else lot[:NT]
     rows = []; pool = Pool(int(os.environ.get('WORKERS', 10))); t0 = time.time()
     for c in sp['val'][:: max(1, len(sp['val']) // NV)][:NV]:
-        n = np.load(os.path.join(D, 'body_cache_v1', c + '.npz'))['nodes']; tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1); M = tl >= 0
+        n = np.load(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), c + '.npz'))['nodes']; tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1); M = tl >= 0
         pl = np.where(M, lo[reconstruct(ae, n, NT, NONE, dev=dev, amp=amp)[1].astype(np.int64)], -2); jobs = []
         for k in np.flatnonzero(np.bincount(tl[M], minlength=NL) >= 10):
             T = tl == k; Pk = pl == k
