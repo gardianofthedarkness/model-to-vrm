@@ -5,7 +5,8 @@ size, thickness (largest inscribed diameter) and how many training scans hold it
 the training scans: a leaf that fails on both is a capacity / resolution limit, one that fails only on validation is
 too rare to generalise. Also the Dice after each clean-up candidate (largest piece, filled cavities, both) so the
 clean-up can be chosen per leaf on validation data. Inputs: a local copy of body_cache_v1 and t1_ae/<arm>/ae.pt.
-usage: t1_eval.py <data dir> <arm> [<arm> ...]   (writes <data dir>/t1_eval.json; env WORKERS, NTRAIN_EVAL, SPLITS, SHARD i/n, OUTNAME)"""
+usage: t1_eval.py <data dir> <arm> [<arm> ...]   (writes <data dir>/t1_eval.json; env WORKERS, NTRAIN_EVAL, SPLITS, SHARD i/n, OUTNAME,
+PRED=1: read the saved validation reconstructions instead of running the model, CPU only)"""
 import os, sys, json, time, numpy as np   # torch only in main(): pool workers re-import this file on Windows
 from multiprocessing import Pool
 from scipy import ndimage as ndi
@@ -46,10 +47,22 @@ def leaf_metrics(job):
         R[a] = dict(dice=dice(p_), nsd=nsd, hd95=hd95, topo_p=topo(p_), post={k: dice(v) for k, v in cleanups(p_).items()})
     return R
 
-def main():
+def predictor(root, arm, NT, NL, lot, NONE):
+    """leaf per voxel for a scan from one arm: the saved validation reconstruction (env PRED=1, no torch / GPU needed)
+    or the model itself on the GPU"""
+    if os.environ.get('PRED'):
+        form = json.load(open(os.path.join(root, arm, 'result.json')))['form']; lo = np.arange(NL) if form == 'set' else lot[:NT]
+        return lambda c, n: lo[np.load(os.path.join(root, arm, 'pred_val', c + '.npz'))['pred'].astype(np.int64)]
     import torch
     from body_ae import BodyAE, reconstruct
-    D = sys.argv[1]; arms = sys.argv[2:]; dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    ck = torch.load(os.path.join(root, arm, 'ae.pt'), map_location='cpu', weights_only=False)
+    ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to('cuda'); ae.load_state_dict(ck['state_dict']); ae.eval()
+    lo = np.arange(NL) if ck['form'] == 'set' else lot[:NT]
+    return lambda c, n: lo[reconstruct(ae, n, NT, NONE, dev='cuda', amp=amp)[1].astype(np.int64)]
+
+def main():
+    D = sys.argv[1]; arms = sys.argv[2:]
     I = json.load(open(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), 'index.json'))); sp = json.load(open(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
     lot = np.full(NT + 1, -1, np.int64)
@@ -69,17 +82,13 @@ def main():
     NTE = int(os.environ.get('NTRAIN_EVAL', 40)); rest = [c for c in sp['train'] if c not in hold]
     tr = (hold + rest[:: max(1, len(rest) // max(1, NTE - len(hold)))])[:NTE]
     print('train scans evaluated', len(tr), 'holding rare leaves', len(hold), flush=True)
-    AE = {}
-    for arm in arms:
-        ck = torch.load(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, 'ae.pt'), map_location='cpu', weights_only=False)
-        ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
-        AE[arm] = (ae, np.arange(NL) if ck['form'] == 'set' else lot[:NT])
+    AE = {arm: predictor(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, NT, NL, lot, NONE) for arm in arms}
     rows = []; t0 = time.time(); pool = Pool(int(os.environ.get('WORKERS', 10)))
     SPL = os.environ.get('SPLITS', 'val,train').split(','); sh, ns = map(int, os.environ.get('SHARD', '0/1').split('/'))   # e.g. SPLITS=train SHARD=1/3
     for split, scans in ((s_, l_[sh::ns]) for s_, l_ in (('val', sp['val']), ('train', tr)) if s_ in SPL):
         for c in scans:
             n = Z(c); tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1).astype(np.int16); M = tl >= 0
-            PL = {a: np.where(M, lo[reconstruct(ae, n, NT, NONE, dev=dev, amp=amp)[1].astype(np.int64)], -2).astype(np.int16) for a, (ae, lo) in AE.items()}
+            PL = {a: np.where(M, f(c, n), -2).astype(np.int16) for a, f in AE.items()}
             new = []
             def gen():                                                               # crops made one at a time as workers ask (all at once ran out of memory)
                 for k in np.flatnonzero(np.bincount(tl[M], minlength=NL) >= 10):

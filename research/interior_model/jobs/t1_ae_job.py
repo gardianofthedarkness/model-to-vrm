@@ -85,6 +85,7 @@ def arm_main(arm, cdir, out, tr, va):
     names = I['leaf_names']; dsum = {}
     for c in va:
         _, pred = reconstruct(ae, Z[c]['nodes'], NT, NONE, dev=dev, amp=AMP)
+        os.makedirs(os.path.join(out, 'pred_val'), exist_ok=True); np.savez_compressed(os.path.join(out, 'pred_val', c + '.npz'), pred=pred)   # for scoring on a CPU machine (t1_eval / t1_islands PRED=1)
         s = scores_any(pred.astype(np.int64), Z[c]['nodes'].astype(np.int64), Uout, U, lout, lot, NL, NONE)
         R['val'][c] = {k: s[k] for k in ('set_acc', 'leaf_acc', 'group_output_share')}
         for k, v in s['dice'].items(): dsum.setdefault(names[k], []).append(v)

@@ -3,7 +3,7 @@ the reconstruction is a stray island (touches no truth voxel of that leaf) or pa
 distance from the true structure. Every truth piece covered by two or more reconstruction pieces is a split. Every enclosed
 cavity of the reconstruction that does not meet a truth cavity is an extra hole (size). Sizes are also given relative to
 the structure's volume, so no size threshold is set by hand.
-usage: t1_islands.py <data dir> <arm> <n val scans>   (writes <data dir>/t1_islands_<arm>.json)"""
+usage: t1_islands.py <data dir> <arm> <n val scans>   (writes <data dir>/t1_islands_<arm>.json; env PRED=1 as in t1_eval)"""
 import os, sys, json, time, numpy as np   # torch only in main(): pool workers re-import this file on Windows
 from multiprocessing import Pool
 from scipy import ndimage as ndi
@@ -34,20 +34,19 @@ def leaf(job):
     R['holes'] = [float(s * v) for k, s in zip(kp, ndi.sum(cp, bgp, kp)) if not (ct & (bgp == k)).any()]
     return R
 
+from t1_eval import predictor
+
 def main():
-    import torch
-    from body_ae import BodyAE, reconstruct
-    D, arm, NV = sys.argv[1], sys.argv[2], int(sys.argv[3]); dev = 'cuda'; amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    D, arm, NV = sys.argv[1], sys.argv[2], int(sys.argv[3])
     I = json.load(open(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), 'index.json'))); sp = json.load(open(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), 'split.json')))
     NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; mm = I['mm']
     lot = np.full(NT + 1, -1, np.int64)
     for k, l in enumerate(I['leaves']): lot[l] = k
-    ck = torch.load(os.path.join(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, 'ae.pt'), map_location='cpu', weights_only=False)
-    ae = BodyAE(NT, ck['nout'], C=ck['C'], d=ck.get('d', 256), depth=ck.get('depth', 8), curve=ck.get('curve', False)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval(); lo = np.arange(NL) if ck['form'] == 'set' else lot[:NT]
+    f = predictor(os.environ.get('AE_ROOT', os.path.join(D, 't1_ae')), arm, NT, NL, lot, NONE)
     rows = []; pool = Pool(int(os.environ.get('WORKERS', 10))); t0 = time.time()
     for c in sp['val'][:: max(1, len(sp['val']) // NV)][:NV]:
         n = np.load(os.path.join(os.environ.get('CACHE_DIR', os.path.join(D, 'body_cache_v1')), c + '.npz'))['nodes']; tl = np.where(n != NONE, lot[np.minimum(n, NT).astype(np.int64)], -1); M = tl >= 0
-        pl = np.where(M, lo[reconstruct(ae, n, NT, NONE, dev=dev, amp=amp)[1].astype(np.int64)], -2); jobs = []
+        pl = np.where(M, f(c, n), -2); jobs = []
         for k in np.flatnonzero(np.bincount(tl[M], minlength=NL) >= 10):
             T = tl == k; Pk = pl == k
             bb = tuple(slice(max(s.start - 2, 0), s.stop + 2) for s in ndi.find_objects((T | Pk).astype(np.uint8))[0])
