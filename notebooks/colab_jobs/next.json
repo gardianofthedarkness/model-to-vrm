@@ -1,1 +1,1 @@
-{"note": "full body autoencoder (t2_ae) scoring on a CPU runtime: per-structure scores on all 57 val scans and pieces breakdown (6 val scans) from the saved reconstructions, 2026-12-05", "job": "t1_score_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {"CACHE": "body_cache_v1", "OUT": "t2_ae", "ARMS": "8_set_rk8", "NISL": "6"}}
+{"note": "nothing queued (full body autoencoder t2_ae scoring started on a Colab CPU runtime, 2026-12-05)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
