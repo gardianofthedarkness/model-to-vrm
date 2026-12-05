@@ -1,3 +1,3 @@
-{"note": "repair-anyface face test: TOPOS (single portrait -> MetaHuman head mesh + UV texture) on the elf photo; geometry seeds 0,1,2 + texture (Qwen-Image-Edit 20B: A100 80GB / H100)",
+{"note": "repair-anyface face test: TOPOS geometry only (single portrait -> MetaHuman head mesh), elf photo, seeds 0,1,2; small card (T4/L4) is enough",
  "job": "topos_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
- "env": {"TAG": "try1", "SEEDS": "0,1,2", "TEXTURE": "1"}}
+ "env": {"TAG": "geo1", "SEEDS": "0,1,2", "TEXTURE": "0"}}
