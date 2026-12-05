@@ -44,22 +44,28 @@ class BodyFlow(nn.Module):
         pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
         return s.out(s.run(h, pad)[:, :hi.shape[1]])
     def run(s, h, pad):
-        """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu): attention via
-        scaled_dot_product_attention with a (B,1,1,S) key mask, so no (B,heads,S,S) mask or score matrix is ever built
-        (the built-in layer expands the padding mask to that size: 3.3 GB at batch 4 x 7k tokens); s.ckpt recomputes
-        each layer in the backward pass to save activation memory"""
+        """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu). No attention
+        mask is ever passed: each window of the batch runs alone with its padding tokens dropped, so
+        scaled_dot_product_attention takes its mask-free fast kernels (the built-in layer, and newer torch's
+        memory-efficient kernel given a (B,1,1,S) mask, both build a (B,heads,S,S) mask: 3.3 GB at 4 x 7k tokens).
+        Padding outputs are zero. s.ckpt recomputes each layer in the backward pass to save activation memory."""
         import torch.nn.functional as F
         from torch.utils.checkpoint import checkpoint
-        keep = None if not pad.any() else (~pad)[:, None, None, :]
         def layer(L, x):
             B, S, d = x.shape; H = L.self_attn.num_heads
             q, k, v = F.linear(L.norm1(x), L.self_attn.in_proj_weight, L.self_attn.in_proj_bias).view(B, S, 3, H, d // H).permute(2, 0, 3, 1, 4)
-            o = F.scaled_dot_product_attention(q, k, v, attn_mask=keep).transpose(1, 2).reshape(B, S, d)
+            o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(B, S, d)
             x = x + L.self_attn.out_proj(o)
             return x + L.linear2(F.gelu(L.linear1(L.norm2(x))))
-        for L in s.enc.layers:
-            h = checkpoint(layer, L, h, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(L, h)
-        return h
+        def stack(x):
+            for L in s.enc.layers:
+                x = checkpoint(layer, L, x, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(L, x)
+            return x
+        if not pad.any(): return stack(h)
+        out = torch.zeros_like(h)
+        for i in range(h.shape[0]):
+            keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = stack(h[i, keep][None])[0].to(out.dtype)
+        return out
 
 class Scan:
     """one cached scan with its normalised codes: everything the windows need, as arrays"""
