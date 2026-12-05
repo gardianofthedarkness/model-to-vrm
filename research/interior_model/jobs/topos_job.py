@@ -25,6 +25,10 @@ try:
     # the texture script loads the 20B pipeline in float32 on the CPU first (~100 GB RAM); load it in bf16 instead
     s = open(f'{R}/TOPOS-Texture.py').read().replace('QwenImageEditPlusPipeline.from_pretrained(model_path)',
                                                        'QwenImageEditPlusPipeline.from_pretrained(model_path, torch_dtype=dtype)')
+    # on a card smaller than the 20B transformer in bf16 (~41 GB), stream weights from CPU RAM layer by layer instead
+    import torch as _t
+    if _t.cuda.get_device_properties(0).total_memory < 60e9:
+        s = s.replace('    pipe.to(device)\n', '    pipe.enable_sequential_cpu_offload()\n')
     open(f'{R}/TOPOS-Texture.py', 'w').write(s)
     sh('pip -q install easydict yacs plyfile trimesh torch_geometric gdown "diffusers==0.37.0" "transformers==4.56.2" "peft==0.17.0" timm kornia')
     log('packages')
