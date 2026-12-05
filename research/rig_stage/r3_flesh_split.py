@@ -17,14 +17,14 @@ def smooth_carry_weights(X0, T, pin):
     E_ = np.unique(np.sort(np.concatenate([T[:, [a, b]] for a in range(4) for b in range(a + 1, 4)]), axis=1), axis=0)
     A_ = sp.coo_matrix((np.ones(len(E_)), (E_[:, 0], E_[:, 1])), shape=(len(X0),) * 2).tocsr(); A_ = A_ + A_.T
     Lp = sp.diags(np.asarray(A_.sum(1)).ravel()) - A_; fx = pin >= 0; fr = ~fx
-    Wb = np.zeros((len(X0), 3)); Wb[fx, pin[fx]] = 1.0
+    Wb = np.zeros((len(X0), int(pin.max()) + 1)); Wb[fx, pin[fx]] = 1.0
     Wb[fr] = spl.splu(Lp[fr][:, fr].tocsc()).solve(-(Lp[fr][:, fx] @ Wb[fx]))
     return Wb
 
 
 def carry_nodes(X0, Wb, seg, t):
     Xc = np.zeros_like(X0)
-    for k in range(3):
+    for k in range(Wb.shape[1]):
         Rk, tk = seg(k, t); Xc += Wb[:, k:k + 1] * (X0 @ Rk.T + tk)
     return Xc
 
@@ -63,19 +63,48 @@ def _shrink(Y2, n):
     return pywt.waverec(Ct, wname, mode='symmetric', axis=0)[:n], wname, lam
 
 
+def ridge_gcv(A, B):
+    """Least squares A x = B with a ridge penalty whose strength minimises generalised cross-validation (Golub, Heath &
+    Wahba 1979); candidate strengths are A's own squared singular values (and 0). Returns x and the strength."""
+    U, sv, Vt = np.linalg.svd(A, full_matrices=False); UB = U.T @ B; n = len(A); best = None
+    rB = B - U @ UB; r0 = float((rB ** 2).sum())
+    for lam in np.r_[0.0, sv ** 2]:
+        f = sv ** 2 / (sv ** 2 + lam); res = r0 + float((((1 - f)[:, None] * UB) ** 2).sum()); g = n * res / (n - f.sum()) ** 2
+        if best is None or g < best[0]: best = (g, lam, f)
+    _, lam, f = best
+    return Vt.T @ ((f / sv)[:, None] * UB), float(lam)
+
+
+def ridge_block(A, B):
+    """Ridge strength chosen on a later block: fit on the first two thirds of the rows, judge on the last third (rows are
+    frames in time order, so this scores what the fit does on later, new poses; leaving out single frames does not, as a
+    gait cycle repeats). Candidates: A's own squared singular values and 0. Refit on all rows with the chosen strength."""
+    m = int(round(2 * len(A) / 3)); U, sv, Vt = np.linalg.svd(A[:m], full_matrices=False); UB = U.T @ B[:m]; best = None
+    for lam in np.r_[0.0, sv ** 2]:
+        x = Vt.T @ ((sv / (sv ** 2 + lam))[:, None] * UB); e = float(((A[m:] @ x - B[m:]) ** 2).sum())
+        if best is None or e < best[0]: best = (e, lam)
+    lam = best[1]; U, sv, Vt = np.linalg.svd(A, full_matrices=False)
+    return Vt.T @ ((sv / (sv ** 2 + lam))[:, None] * (U.T @ B)), float(lam)
+
+
 def split(Y, Pf, Uin, ntr):
     n = len(Y); Yr = Y.reshape(n, -1)
     Yp = Pf @ np.linalg.lstsq(Pf, Yr, rcond=None)[0]; Yd = Yr - Yp
     Uq, Sq, Vq = np.linalg.svd(Yd, full_matrices=False); wq = np.linalg.norm(Vq.reshape(len(Sq), -1, 3), axis=2).max(1)
     Xf, wname, lam = _shrink(Uq * Sq * wq, n); Yf = Yp + (Xf / wq) @ Vq
-    Ypl = Pf @ np.linalg.lstsq(Pf[:ntr], Yr[:ntr], rcond=None)[0]; tgt = Yf - Ypl
+    Bl, lam_pose = ridge_block(Pf[:ntr], Yr[:ntr]); Ypl = Pf @ Bl; tgt = Yf - Ypl
     Ud, Sd, Vd = np.linalg.svd(tgt[:ntr], full_matrices=False); wd = np.linalg.norm(Vd.reshape(len(Sd), -1, 3), axis=2).max(1)
     use = np.flatnonzero(np.abs(Ud * Sd).max(0) * wd > lam); Vd = Vd[use]; Z = tgt @ Vd.T
     Zl = np.zeros_like(Z); Zl[:2] = Z[:2]; stable = 0
     for j in range(Z.shape[1]):
-        A = np.c_[Z[1:ntr - 1, j], Z[:ntr - 2, j], Uin[2:ntr], np.ones(ntr - 2)]; cf = np.linalg.lstsq(A, Z[2:ntr, j], rcond=None)[0]
+        A = np.c_[Z[1:ntr - 1, j], Z[:ntr - 2, j], Uin[2:ntr], np.ones(ntr - 2)]; cf = ridge_gcv(A, Z[2:ntr, j][:, None])[0][:, 0]
         stable += int(np.all(np.abs(np.roots([1, -cf[0], -cf[1]])) < 1))
         for i in range(2, n): Zl[i, j] = cf[0] * Zl[i - 1, j] + cf[1] * Zl[i - 2, j] + Uin[i] @ cf[2:-1] + cf[-1]
     Yl = Ypl + Zl @ Vd
-    info = dict(wavelet=wname, threshold_mm=lam, wobble_shapes=int(len(use)), stable_shapes=stable)
+    te = slice(ntr, n) if ntr < n else slice(0, n)                                            # no unseen frames: report the fit
+    e = np.linalg.norm((Yl - Yf).reshape(Y.shape)[te], axis=2); ep = np.linalg.norm((Ypl - Yf).reshape(Y.shape)[te], axis=2)
+    ew = np.linalg.norm(((Zl - Z) @ Vd).reshape(Y.shape)[te], axis=2); et_ = np.linalg.norm(((Zl - Z) @ Vd).reshape(Y.shape)[2:ntr], axis=2)
+    info = dict(wavelet=wname, threshold_mm=float(lam), wobble_shapes=int(len(use)), stable_shapes=stable, pose_ridge=lam_pose,
+                unseen_mm_from_offline=dict(rms=float(np.sqrt((e ** 2).mean())), p99=float(np.percentile(e, 99)), max=float(e.max()),
+                pose_table_rms=float(np.sqrt((ep ** 2).mean())), wobble_rms=float(np.sqrt((ew ** 2).mean())), wobble_rms_fitted_frames=float(np.sqrt((et_ ** 2).mean()))))
     return Yf.reshape(Y.shape), Yl.reshape(Y.shape), info
