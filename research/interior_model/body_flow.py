@@ -49,7 +49,9 @@ class Scan:
     def __init__(s, z, code, mean, std, meta, nseg):
         s.idx = z['idx'].astype(np.int64); s.feat = z['feat'].astype(np.float32); s.shell = z['shell'].astype(bool)
         s.seg = np.where(z['seg'] < 0, nseg, z['seg']).astype(np.int64); s.segpos = z['segpos'].astype(np.float32)
-        s.skel = z['skel'].astype(np.float32); s.z1 = ((code[(slice(None),) + tuple(s.idx.T)].T - mean) / std).astype(np.float32)
+        s.skel = z['skel'].astype(np.float32)
+        tok = code if code.ndim == 2 else code[(slice(None),) + tuple(s.idx.T)].T             # per-token codes (N, C) or a code grid
+        s.z1 = ((tok - mean) / std).astype(np.float32)
         s.cen = (s.idx * 8 + 3.5) * 2.0 / 100.0                                          # token centre, m
         a = meta.get('age'); s.age = np.array([a / 100.0 if a else 0.0, 1.0 if a else 0.0], np.float32)
         s.sex = {'m': 1, 'f': 2}.get((meta.get('sex') or '').lower()[:1], 0); s.src = 0
