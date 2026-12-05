@@ -85,3 +85,29 @@ Data steps D1–D5 and T0/T1 are done (body cache, held-out sets, design tests).
    already computes — replaces the dropped topology losses for stray pieces.
 3. Re-cost T2 with the chosen tokens (plan v8 14.20 priced it at A100 ~5 h, ~27 units for 16 mm) and ask.
 The 4 mm detail step and the learned "where to refine" scorer come after T2, with the generator's detail stage.
+
+## Result (full run t1d_ae, Colab A100, 10k steps, 3 arms in parallel; CPU scoring, 2026-12-04)
+
+Validation, 20 scans, 2,091 structure rows (mean Dice / surface agreement / share missed):
+
+| arm | all | thin (≤11 mm) | rare | neither | s/step* | peak GB |
+|---|---|---|---|---|---|---|
+| `64:set:r` crops only | 0.851 / 0.906 / 1.8 % | 0.679 / 0.785 / 6.6 % | 0.879 | 0.914 | — | — |
+| `64:set:rk` curve head | 0.856 / 0.913 / 1.7 % | 0.688 / 0.798 / 6.1 % | 0.883 | 0.916 | 0.35 | 7.5 |
+| `64:set:rkf` deeper refiner | 0.843 / 0.896 / 2.4 % | 0.658 / 0.760 / 8.7 % | 0.868 | 0.914 | 0.49 | 8.1 |
+| **`8:set:rk8` 8 mm tokens** | **0.902 / 0.951 / 0.9 %** | **0.786 / 0.882 / 3.1 %** | **0.908** | **0.948** | 0.56 | 10.5 |
+| `8:set:rk8f` 8 mm + refiner | 0.887 / 0.938 / 1.1 % | 0.749 / 0.847 / 3.8 % | 0.904 | 0.939 | 0.56 | 11.0 |
+
+*three arms sharing one GPU; relative only.
+
+- Token resolution was the limit: 8 mm tokens at the same latent values per volume lift thin structures +0.10 Dice,
+  halve missed structures; 83 structures better by >0.05, 3 worse (erector_spinae_right, obturator_internus_left most).
+- The deeper refiner hurts on both token sizes → dropped.
+- Pieces (6 scans): 8 mm halves extra holes (rows with holes 38 % → 17 %, holes 1,686 → 735) and fewer rows split
+  (22 % → 17 %), but more specks (islands per row 32 → 53, 92 % ≤ 5 voxels).
+- Clean-up per structure, picked on half the scans and scored on the other half: largest piece mostly
+  (`lcc` ~60 % of rows); 8 mm all 0.902 → 0.908, thin 0.786 → 0.798. Keep it as the default post-step.
+
+Choice for T2: **8 mm tokens, 8 channels, curve head, leaf-balanced crops, no deeper refiner, per-structure clean-up.**
+The generator need not see 8× more tokens: the 2×2×2 block of 8 mm codes in one 16 mm cube is 64 values, the same size
+as today's 16 mm token, so the generator can keep 16 mm tokens and the decoder still works at 8 mm.
