@@ -18,7 +18,7 @@ Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; re
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -40,6 +40,9 @@ def arm_main(arm, sp, out):
     from body_ae import BodyAE, decode_grid, scores
     from t3_encode_job import ungroup_into
     size, flags = (arm.split(':') + [''])[:2]; d, layers = SIZES[size]; dev = 'cuda' if torch.cuda.is_available() else 'cpu'; AMP = torch.bfloat16 if dev == 'cpu' or torch.cuda.is_bf16_supported() else torch.float16
+    def ram():
+        try: import resource; return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6   # peak resident, Linux kB -> GB
+        except Exception: return 0.0
     peak = (lambda: torch.cuda.max_memory_allocated() / 1e9) if dev == 'cuda' else (lambda: 0.0)
     cdir, kdir = sp['cdir'], sp['kdir']; st = json.load(open(os.path.join(kdir, 'stats.json')))
     I = json.load(open(os.path.join(cdir, 'index.json'))); NT = len(I['target_leaves']); NL = len(I['leaves']); NONE = I['none']; names = I['leaf_names']; segs = I['segments']
@@ -93,7 +96,8 @@ def arm_main(arm, sp, out):
         """sampled windows per region, decoded in the window's box; Dice per leaf vs truth, autoencoder decoding as ceiling"""
         fl.eval(); res = {}; kept = {}; srng = np.random.default_rng(2)
         for c in scans:
-            sc = VS[c]; nodes = np.load(os.path.join(cdir, c + '.npz'))['nodes'].astype(np.int64); grid = np.load(os.path.join(kdir, c + '.npz'))['grid'].astype(np.float32)
+            sc = VS[c]; nodes = np.load(os.path.join(cdir, c + '.npz'))['nodes'];   # stored type; only the window crop is cast below
+            grid = np.load(os.path.join(kdir, c + '.npz'))['grid'].astype(np.float32)
             for r, ce in region_centres(sc, segs).items():
                 ii, ss, cc = window(sc, W, srng, centre=ce); zs = sample(sc, ii, ss, cc, srng, E('SAMPLE_STEPS', 32))
                 idx = sc.idx[ii].astype(np.int64); lo = idx.min(0); hi = idx.max(0) + 1
@@ -102,7 +106,7 @@ def arm_main(arm, sp, out):
                 pg = decode_grid(ae, torch.tensor(g[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64); pr = decode_grid(ae, torch.tensor(grid[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
                 win = np.zeros(nodes[vbox].shape, bool); li = idx - lo
                 for a in li: win[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
-                tg = np.where(win, nodes[vbox], NONE)
+                tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
                 sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
                 res['%s|%s' % (c, r)] = dict(tokens=len(ii), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
                 if keep: kept['%s|%s' % (c, r)] = np.c_[sc.idx[ii], zs].astype(np.float16)
@@ -134,11 +138,11 @@ def arm_main(arm, sp, out):
             pw = ((per * m).sum(1) / m.sum(1).clamp(min=1)).detach().cpu().numpy()
             for q, j in enumerate(pick): last[j] = max(float(pw[q]), 1e-6)
         if step % 250 == 0 or step == s0:
-            log(arm, 'step %d loss %.4f | %.3f s/step | peak %.1f GB | %.1fM' % (step, np.mean(hist[-250:]), (time.time() - tt) / (step - s0 + 1), peak(), npar / 1e6))
+            log(arm, 'step %d loss %.4f | %.3f s/step | peak %.1f GB | RAM %.1f GB | %.1fM' % (step, np.mean(hist[-250:]), (time.time() - tt) / (step - s0 + 1), peak(), ram(), npar / 1e6))
         if step % EV == 0 or step == S:
             vhist.append((step, val_loss())); _, sm, _ = sample_eval(NSV); shist.append((step, sm))
-            log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f (autoencoder %.3f)' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all']['dice_ae'] or 0)); save(step)
-    save(S); res, summ, kept = sample_eval(va, keep=True)
+            log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
+    save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / (S - s0 + 1), peak_gb=peak(),
              loss_last500=float(np.mean(hist[-500:])), val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res)
