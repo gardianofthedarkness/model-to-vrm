@@ -59,7 +59,7 @@ def arm_main(arm, sp, out):
     for p_ in ae.parameters(): p_.requires_grad_(False)
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
-    fl = BodyFlow(C=64, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters())
+    fl = BodyFlow(C=64, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S, pct_start=0.05)
     os.makedirs(out, exist_ok=True); hist = []; vhist = []; shist = []; s0 = 1; last = np.ones(len(SC))
     if os.path.exists(os.path.join(out, 'flow.pt')):

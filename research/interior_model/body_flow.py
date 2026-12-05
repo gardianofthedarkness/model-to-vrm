@@ -42,7 +42,24 @@ class BodyFlow(nn.Module):
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
         h = torch.cat([hi, hs, hk, hf], 1)
         pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
-        return s.out(s.enc(h, src_key_padding_mask=pad)[:, :hi.shape[1]])
+        return s.out(s.run(h, pad)[:, :hi.shape[1]])
+    def run(s, h, pad):
+        """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu): attention via
+        scaled_dot_product_attention with a (B,1,1,S) key mask, so no (B,heads,S,S) mask or score matrix is ever built
+        (the built-in layer expands the padding mask to that size: 3.3 GB at batch 4 x 7k tokens); s.ckpt recomputes
+        each layer in the backward pass to save activation memory"""
+        import torch.nn.functional as F
+        from torch.utils.checkpoint import checkpoint
+        keep = None if not pad.any() else (~pad)[:, None, None, :]
+        def layer(L, x):
+            B, S, d = x.shape; H = L.self_attn.num_heads
+            q, k, v = F.linear(L.norm1(x), L.self_attn.in_proj_weight, L.self_attn.in_proj_bias).view(B, S, 3, H, d // H).permute(2, 0, 3, 1, 4)
+            o = F.scaled_dot_product_attention(q, k, v, attn_mask=keep).transpose(1, 2).reshape(B, S, d)
+            x = x + L.self_attn.out_proj(o)
+            return x + L.linear2(F.gelu(L.linear1(L.norm2(x))))
+        for L in s.enc.layers:
+            h = checkpoint(layer, L, h, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(L, h)
+        return h
 
 class Scan:
     """one cached scan with its normalised codes: everything the windows need, as arrays"""
