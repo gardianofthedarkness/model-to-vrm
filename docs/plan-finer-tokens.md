@@ -111,3 +111,28 @@ Validation, 20 scans, 2,091 structure rows (mean Dice / surface agreement / shar
 Choice for T2: **8 mm tokens, 8 channels, curve head, leaf-balanced crops, no deeper refiner, per-structure clean-up.**
 The generator need not see 8× more tokens: the 2×2×2 block of 8 mm codes in one 16 mm cube is 64 values, the same size
 as today's 16 mm token, so the generator can keep 16 mm tokens and the decoder still works at 8 mm.
+
+## Full body autoencoder (T2) result (Colab A100, 2026-12-05)
+
+`8:set:rk8` on all 1,074 training scans, 50k steps, 0.34 s/step, 10.6 GB peak, ~4.7 h. Held-out loss (64 fixed val
+crops) 0.426 at 2k → 0.082 at 24k → 0.0657 at 50k, flat over the last ~6k steps: the length was about right.
+Private repo `t2_ae/` (model, val reconstructions, CPU scores, `check/`).
+
+| validation (mean Dice / surface / missed) | 16 mm curve head | 8 mm, 10k steps | **T2** |
+|---|---|---|---|
+| same 20 scans, all | 0.856 / 0.913 / 1.7 % | 0.902 / 0.951 / 0.9 % | **0.947 / 0.974 / 0.5 %** |
+| thin (≤11 mm) | 0.688 | 0.786 | **0.879** |
+| rare | 0.877 | 0.904 | **0.951** |
+| all 57 scans, all / thin | — | — | 0.945 / 0.874 |
+
+- Clean-up per structure (2-fold over scans): all 0.945 → 0.950, thin 0.874 → 0.887; largest piece picked most.
+- Pieces (6 scans) vs the 10k-step 8 mm arm: rows with holes 16 % → 8 %, split 13 % → 10 %, islands 71 → 52 per row
+  (98 % specks).
+- Volume: median reconstructed/true 0.99; 91 % of structure-scans within ±10 %. Exceptions are stray pieces: left
+  quadratus lumborum, erector spinae and obturator internus come out ~2× (spill into fat) with median Dice 0.54–0.63;
+  the largest-piece clean-up brings them to 0.92 / 0.94 / 0.98. Right psoas 1.45× (median 0.81), not fixed by clean-up.
+- **Pass mark vs the head model's per-compartment autoencoder scores** (MARROW-VAE-S1.1-t16: brain 0.99, skull 0.89,
+  spine 0.80, airway 0.69, fat layer 0.69, other bone 0.41; tissue VAE: air 0.79, thin fat 0.41): body brain 0.995
+  (median), skull 0.98, cervical vertebrae 0.93–0.96, trachea 0.98, gas 0.83, subcutaneous fat 0.98, other fat 0.95.
+  Eyes are not labelled in the body data. Only 2 of 222 structures have median Dice below 0.69, both seen in a single
+  validation scan (right biceps femoris short head 0.14, right longus colli 0.25). **Passed.**
