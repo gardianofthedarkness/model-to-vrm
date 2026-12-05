@@ -63,3 +63,47 @@ input / output / overlay).
 - 64 values per grouped token are a harder target than 8: if the 30M cannot fit it at all, generate 8 mm tokens inside
   16 mm windows instead (8× tokens per window, smaller windows).
 - Seams between windows are not judged in T3 (one window per sample); T4 checks them.
+
+## G1 and G2 results (2026-12-05)
+
+**G1 (codes, gate).** All 1,226 scans encoded with T2 (Colab T4, ~1.9 h; `codes_t2/` on HF). Code-space check on 12
+validation scans, noise in units of each channel's spread → mean / median structure Dice: 0 → 0.932 / 0.968,
+0.05 → 0.929 / 0.966, 0.1 → 0.922 / 0.960, 0.2 → 0.896 / 0.938, 0.4 → 0.772 / 0.820. Small code errors cost little
+(0.1 → −0.01), so the gate passes and the autoencoder needs no fix first. First to break at 0.2–0.4: gas, C1/C4/C6.
+Data: 1,074 train / 57 val / 89 test; 109 training scans are lower-body only (partial-data arm); 7% of training tokens
+fall under the E3 filter (filter arm).
+
+**G2 (smoke, Colab T4; no A100, L4 or H100 could be allocated all day).** Three bugs found and fixed before any
+long run:
+- the built-in transformer layer expanded the padding mask to (batch, heads, S, S), 3.3 GB at 4 × 7k tokens, and
+  newer torch did the same inside its memory-efficient kernel: each window now runs alone without padding, so no
+  mask is passed (outputs equal to the built-in layer within 1e-6); optional layer recompute (`CKPT`);
+- evaluation cast whole-body label volumes to int64 (~1 GB each): only the window crop is cast now; peak RAM logged
+  (6.2 GB of 12.7);
+- the final evaluation samples all 57 val scans (~1 h per arm on a T4, ~6 min on an A100): `NFINAL` limits it for
+  smoke runs.
+
+| arm | steps | s/step (T4, recompute on) | peak GPU | held-out loss |
+|---|---|---|---|---|
+| 30M | 300 | 7.5 | 5.6 GB | 2.02 → 1.48 |
+| 30M:f / :w / :p | 30 each | ~7 | 4.8–5.7 GB | → 1.90 / 1.88 / 1.90 |
+| 100M | 30 | ~15 | 8.8 GB | → 1.93 |
+| 300M | 1 | 37 | 10.8 GB, then out of memory (needs a 24 GB+ card) | — |
+
+The whole path works: training, held-out loss, sampling, window decoding (autoencoder ceiling 0.953 on the sampled
+windows; sampled Dice 0.01 at 300 steps, as expected this early). Attention over ~7k-token windows dominates the
+cost (~12 TFLOP per step at 30M, more than the weights).
+
+**G3 re-costed.** Size ratios measured: 100M ≈ 2.1× and 300M ≈ 5× the 30M step. The A100 step time is not measured
+(no A100 today); from the T4 it is 0.3–0.9 s for the 30M (bf16 flash attention, no recompute). 10k steps per arm,
+arms run one after another (one 7k-token window already fills the card, so packing gains little):
+
+| | A100 hours | units (≈5.4/h) |
+|---|---|---|
+| 30M + 3 side arms | 3.3–10 | 18–54 |
+| 100M | 1.8–5.3 | 10–29 |
+| 300M | 4.2–12.5 | 23–68 |
+| **G3 total** | **9–28** | **50–150** |
+
+The plan priced G3 at ~35 units; the measured window cost puts it at 50–150. The first 15 minutes on an A100 narrow
+this range before most of the cost is spent.
