@@ -56,9 +56,26 @@ def arm_main(arm, cdir, out, tr, va):
     P = 4 if '8' in flags else 8; NREF = 3 if 'f' in flags else 1                  # flag 8: 8 mm tokens; flag f: deeper 2 mm refiner
     ae = BodyAE(NT, nout, C=C, P=P, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), curve='k' in flags, nref=NREF).to(dev)
     opt = torch.optim.AdamW(ae.parameters(), lr=3e-4, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-4, total_steps=S, pct_start=0.05)
-    os.makedirs(out, exist_ok=True); hist = []; hist_s = []; tt = time.time(); torch.cuda.reset_peak_memory_stats()
-    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st, curve='k' in flags, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), P=P, nref=NREF), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
-    for step in range(1, S + 1):
+    os.makedirs(out, exist_ok=True); hist = []; hist_s = []; vhist = []; tt = time.time(); torch.cuda.reset_peak_memory_stats(); s0 = 1
+    if os.path.exists(os.path.join(out, 'ae.pt')):                                      # resume after a lost session
+        ck = torch.load(os.path.join(out, 'ae.pt'), map_location=dev, weights_only=False)
+        if 'opt' in ck and ck['step'] < S:
+            ae.load_state_dict(ck['state_dict']); opt.load_state_dict(ck['opt']); sched.load_state_dict(ck['sched']); hist = ck['hist']; vhist = ck.get('vhist', [])
+            s0 = ck['step'] + 1; rng = np.random.default_rng(s0); log(arm, 'resumed at step', ck['step'])
+    VN = E('VAL_CROPS', 0)                                                               # held-out loss curve on fixed validation crops
+    if VN:
+        vr = np.random.default_rng(1); vc = [crop(Z[c]['nodes'], Z[c]['idx'], CROP, vr, OUTS) for c in vr.choice(va, VN)]
+        vx = torch.tensor(np.stack(vc).astype(np.int64), device=dev)
+    def val_nll():
+        ae.eval(); v = []
+        with torch.no_grad():
+            for i in range(0, VN, BS):
+                xb = vx[i:i + BS]
+                with torch.autocast('cuda', dtype=AMP): lgv = ae(to_input(xb, NONE, NT))
+                v.append((set_loss(lgv, xb, Ut, NONE) if form == 'set' else node_loss(lgv, xb, NONE)).item())
+        ae.train(); return float(np.mean(v))
+    save = lambda st: (torch.save(dict(state_dict=ae.state_dict(), NT=NT, nout=nout, C=C, form=form, step=st, curve='k' in flags, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), P=P, nref=NREF, opt=opt.state_dict(), sched=sched.state_dict(), hist=hist[-500:], vhist=vhist), os.path.join(out, 'ae.pt.tmp')), os.replace(os.path.join(out, 'ae.pt.tmp'), os.path.join(out, 'ae.pt')))
+    for step in range(s0, S + 1):
         if 'r' in flags:
             j = rng.integers(len(leaves_present), size=BS); w = starts[j] + (rng.random(BS) * counts[j]).astype(int)
             pick = [(tr[S_all[q]], T_all[q]) for q in w]; drawn = [int(L_all[q]) for q in w]
@@ -80,9 +97,11 @@ def arm_main(arm, cdir, out, tr, va):
             if mk.any(): cv = F_.mse_loss(torch.sigmoid(ae.medial.float())[mk], mt[mk]); loss = loss + cv; extra += cv.item()
         if extra: hist_s.append(extra)
         opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(ae.parameters(), 1.0); opt.step(); sched.step(); hist.append(nll.item())
-        if step % 500 == 0 or step == 1: log(arm, 'step %d nll %.4f skel %.4f kl %.1f | %.3f s/step | peak %.1f GB' % (step, np.mean(hist[-500:]), np.mean(hist_s[-500:]) if hist_s else 0.0, float(ae.kl), (time.time() - tt) / step, torch.cuda.max_memory_allocated() / 1e9))
-        if step % 2000 == 0: save(step)
-    save(S); ae.eval(); R = dict(arm=arm, C=C, form=form, flags=flags, skel_last500=float(np.mean(hist_s[-500:])) if hist_s else None, steps=S, s_per_step=(time.time() - tt) / S, peak_gb=torch.cuda.max_memory_allocated() / 1e9, nll_last500=float(np.mean(hist[-500:])), val={})
+        if step % 500 == 0 or step == 1: log(arm, 'step %d nll %.4f skel %.4f kl %.1f | %.3f s/step | peak %.1f GB' % (step, np.mean(hist[-500:]), np.mean(hist_s[-500:]) if hist_s else 0.0, float(ae.kl), (time.time() - tt) / (step - s0 + 1), torch.cuda.max_memory_allocated() / 1e9))
+        if step % 2000 == 0:
+            if VN: vhist.append((step, val_nll())); log(arm, 'step %d held-out nll %.4f' % vhist[-1])
+            save(step)
+    save(S); ae.eval(); R = dict(arm=arm, C=C, form=form, flags=flags, skel_last500=float(np.mean(hist_s[-500:])) if hist_s else None, steps=S, s_per_step=(time.time() - tt) / (S - s0 + 1), val_nll_curve=vhist, peak_gb=torch.cuda.max_memory_allocated() / 1e9, nll_last500=float(np.mean(hist[-500:])), val={})
     names = I['leaf_names']; dsum = {}
     for c in va:
         _, pred = reconstruct(ae, Z[c]['nodes'], NT, NONE, dev=dev, amp=AMP)
@@ -150,6 +169,11 @@ if __name__ == '__main__':
             except Exception as ex: log('upload failed', type(ex).__name__)
     threading.Thread(target=uploader, daemon=True).start()
     todo = [a for a in arms if a not in done]
+    if repo and not LOCAL:                                                               # checkpoints of unfinished arms, for resume
+        from huggingface_hub import hf_hub_download
+        for a in todo:
+            f = '%s/%s/ae.pt' % (OUT, a.replace(':', '_'))
+            if f in fl: hf_hub_download(repo, f, repo_type='dataset', local_dir='.'); log('checkpoint found for', a)
     for g in range(0, len(todo), PAR):
         grp = todo[g:g + PAR]; log('starting', grp)
         ps = [subprocess.Popen([sys.executable, '-u', os.path.abspath(__file__)] + sys.argv[1:], env=dict(os.environ, ARM=a)) for a in grp]
