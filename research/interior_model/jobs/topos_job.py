@@ -58,7 +58,7 @@ try:
     from torchvision import transforms
     try:
         from transformers import AutoModelForImageSegmentation
-        bir = AutoModelForImageSegmentation.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True).cuda().eval()
+        bir = AutoModelForImageSegmentation.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True).cuda().float().eval()
     except Exception as e:
         bir = None; info['cutout'] = f'BiRefNet unavailable ({type(e).__name__}: {str(e)[:200]}); picture used as is'; log(info['cutout'])
     tf = transforms.Compose([transforms.Resize((1024, 1024)), transforms.ToTensor(), transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])

@@ -1,3 +1,3 @@
 {"note": "repair-anyface face test: TOPOS geometry only (single portrait -> MetaHuman head mesh), elf photo, seeds 0,1,2; small card (T4/L4) is enough",
  "job": "topos_job.py", "repo_suffix": "hanseg-ct-mr", "commit": "main",
- "env": {"TAG": "geo1", "SEEDS": "0,1,2", "TEXTURE": "0"}}
+ "env": {"TAG": "geo2", "SEEDS": "0,1,2", "TEXTURE": "0"}}
