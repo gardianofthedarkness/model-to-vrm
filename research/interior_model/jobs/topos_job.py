@@ -18,7 +18,7 @@ api = HfApi()
 def up(msg):
     for a in range(5):
         try: api.upload_folder(folder_path=OUT, path_in_repo=f'elf/topos/{TAG}', repo_id=repo, repo_type='dataset', commit_message=f'topos {TAG} {msg}'); return
-        except Exception as e: log('upload retry', a, type(e).__name__); time.sleep(60)
+        except Exception as e: log('upload retry', a, type(e).__name__, str(e)[:300]); time.sleep(20)
 info = {'tag': TAG, 'seeds': SEEDS}
 try:
     if not os.path.isdir(R): sh(f'git clone -q --depth 1 https://github.com/ymxbj/TOPOS {R}')
@@ -30,32 +30,46 @@ try:
     if _t.cuda.get_device_properties(0).total_memory < 60e9:
         s = s.replace('    pipe.to(device)\n', '    pipe.enable_sequential_cpu_offload()\n')
     open(f'{R}/TOPOS-Texture.py', 'w').write(s)
-    sh('pip -q install easydict yacs plyfile trimesh torch_geometric gdown "diffusers==0.37.0" "transformers==4.56.2" "peft==0.17.0" timm kornia')
+    sh('pip -q install easydict yacs plyfile trimesh torch_geometric gdown timm kornia')
+    # the texture stage's pins (transformers 4.56 needs huggingface_hub < 1) would swap the hub library under this
+    # running process and break its uploads; install them only when the texture stage runs
+    if os.environ.get('TEXTURE', '1') == '1': sh('pip -q install "diffusers==0.37.0" "transformers==4.56.2" "peft==0.17.0"')
     log('packages')
     C = f'{R}/pretrained_ckpt'; os.makedirs(C, exist_ok=True)
     if not os.path.isfile(f'{C}/dinov2_vitl14_reg4_pretrain.pth'):
         sh(f'wget -q -O {C}/dinov2_vitl14_reg4_pretrain.pth https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth')
         sh(f'git clone -q --depth 1 https://github.com/facebookresearch/dinov2.git {C}/facebookresearch_dinov2_main')
+    # the authors' Google Drive copies hit Drive's download quota; a copy of the released (MIT) weights is kept in the
+    # private repo under models/topos/, Drive is only the fallback
+    have = set(api.list_repo_files(repo, repo_type='dataset'))
+    need = ['TOPOS-VAE.model.pth', 'TOPOS-DiT.model.pth'] + (['TOPOS-Texture.zip'] if os.environ.get('TEXTURE', '1') == '1' else [])
     for gid, name in (('1yEQIHQAXomgNVJ8chkuNc34RgF5rotoJ', 'TOPOS-VAE.model.pth'), ('1VwiVdPYXJM4gnPbwo8SGCI4og2G1zeul', 'TOPOS-DiT.model.pth'),
                       ('16JhWYqLddYLLN95mfsJGMhw4DN6_n7Hv', 'TOPOS-Texture.zip')):
-        if not os.path.isfile(f'{C}/{name}'): sh(f'gdown -q {gid} -O {C}/{name}')
-    if not os.path.isdir(f'{C}/TOPOS-Texture'): sh(f'unzip -q -o {C}/TOPOS-Texture.zip -d {C}/')
+        if name not in need or os.path.isfile(f'{C}/{name}'): continue
+        if f'models/topos/{name}' in have: shutil.copy(hf_hub_download(repo, f'models/topos/{name}', repo_type='dataset'), f'{C}/{name}')
+        else: sh(f'gdown -q {gid} -O {C}/{name}')
+    if 'TOPOS-Texture.zip' in need and not os.path.isdir(f'{C}/TOPOS-Texture'): sh(f'unzip -q -o {C}/TOPOS-Texture.zip -d {C}/')
     log('topos weights')
     # inputs, cut out with BiRefNet (TOPOS takes RGBA and multiplies by alpha -> black background, as its example)
     ins = sorted(f for f in api.list_repo_files(repo, repo_type='dataset') if f.startswith('elf/topos/input/') and f.endswith('.png'))
     os.makedirs(f'{OUT}/input', exist_ok=True)
     import torch, numpy as np
     from PIL import Image
-    from transformers import AutoModelForImageSegmentation
     from torchvision import transforms
-    bir = AutoModelForImageSegmentation.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True).cuda().eval()
+    try:
+        from transformers import AutoModelForImageSegmentation
+        bir = AutoModelForImageSegmentation.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True).cuda().eval()
+    except Exception as e:
+        bir = None; info['cutout'] = f'BiRefNet unavailable ({type(e).__name__}: {str(e)[:200]}); picture used as is'; log(info['cutout'])
     tf = transforms.Compose([transforms.Resize((1024, 1024)), transforms.ToTensor(), transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
     rgba = []
     for f in ins:
         p = hf_hub_download(repo, f, repo_type='dataset', local_dir='/content/in'); im = Image.open(p).convert('RGB')
-        with torch.no_grad(): a = bir(tf(im)[None].cuda())[-1].sigmoid()[0, 0].cpu()
+        q = f'{OUT}/input/{os.path.basename(f)}'
+        if bir is None: im.save(q); im.save(q.replace('.png', '_onblack.png')); rgba.append(q); continue
+        with torch.no_grad(): a = bir(tf(im)[None].cuda())[-1].sigmoid()[0, 0].float().cpu()
         a = transforms.functional.to_pil_image(a).resize(im.size); o = im.copy(); o.putalpha(a)
-        q = f'{OUT}/input/{os.path.basename(f)}'; o.save(q); rgba.append(q)
+        o.save(q); rgba.append(q)
         Image.composite(im, Image.new('RGB', im.size), a).save(q.replace('.png', '_onblack.png'))
     del bir; torch.cuda.empty_cache(); log('inputs', rgba); up('inputs')
     # geometry: TOPOS-DiT per input and seed
