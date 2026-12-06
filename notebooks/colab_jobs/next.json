@@ -1,1 +1,1 @@
-{"note": "G4 diagnostics on the 300M generator: sampler (Euler 32/128, Heun), conditioning removed, one-step denoising per noise level; every 3rd final window, 2026-12-06 (A100/L4, ~40 min)", "job": "g4_diag_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "0428cfb", "env": {"ARM": "300m", "EVERY": "3", "OUT": "t3_flow/g4"}}
+{"note": "nothing queued (G4 diagnostics finished 2026-12-06: t3_flow/g4/diag.json)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
