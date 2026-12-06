@@ -1,1 +1,1 @@
-{"note": "nothing queued (G5: 300M extended to 40,000 steps finished 2026-12-06: t3_flow_long/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "Elf whole-body interior from the 300M generator at 40,000 steps (t3_flow_long), 2026-12-06 (T4 or L4 only: other cards exit at once)", "job": "elf_body_gen_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "b849f4d", "env": {"ARM": "300m", "CKPT": "t3_flow_long/300m/flow.pt", "STEPS": "32", "W": "4000", "SEED": "0", "TAG": "300m_40k_s0", "GPUS": "T4,L4"}}
