@@ -57,6 +57,14 @@ are merged into the unit they sit in (the subcutaneous fat sheet is its own unit
 to other soft or the organ they touch). The cut's size (about 30-40 units) comes from the tree and the volumes, not a
 hand list. Check: pieces per unit in the truth (a unit whose truth is already speckled is merged further).
 
+**C1 result (2026-12-06).** `body_units.py`, rules fitted on 40 training scans (`data/body_units_v1.json`), checked
+on all 57 validation scans: 51 units. Pieces per scan, median 11,107 at the leaves -> 515 as units (21x fewer). Organs,
+femurs, pelvis, gut, brain, spinal cord, thigh and pelvis muscles: 1 piece each. Left: the fat layer (313 pieces, 0.7%
+of its volume) and other soft (115, 0.6%); multi-bone units in several pieces by anatomy (ribs, clavicle + scapula;
+humerus units also hold forearm and hand bones until C4 adds those segments). Merged as too small to generate at 16 mm:
+adrenal glands -> other soft, head muscles -> fat layer (the head gets MARROW's 14 compartments in stage 2 anyway).
+Rules: intensity pieces and every piece under one token join the unit holding most of their border; nothing tuned.
+
 **C2. Small A/B before the real run (Colab L4).** 30M generator, 10k steps, same windows as G3: compartment target
 (new autoencoder on compartments, as MARROW-VAE-S1) against the current leaf target cut to compartments. Scored on
 compartment Dice and pieces per unit on the 57 validation scans, and on the elf by eye. About 2-3 h L4, ~6 units.
