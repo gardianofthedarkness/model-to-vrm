@@ -1,1 +1,1 @@
-{"note": "nothing queued (G3 generator scaling finished 2026-12-06: all six arms on HF t3_flow/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "G4 coarse vs fine: decode the saved G3 samples (30M, 100M, 300M) and score them at every label-tree depth, 2026-12-06 (L4 fine, ~20 min)", "job": "g4_coarse_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "2e28550", "env": {"ARMS": "30m,100m,300m", "OUT": "t3_flow/g4"}}
