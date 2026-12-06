@@ -41,7 +41,9 @@ b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 def pack(name, col, v, f, ml, target):
     if len(f) > target: v, f = fast_simplification.simplify(v.astype(np.float32), f.astype(np.int64), 1 - target / len(f))
     return dict(name=name, colour=col, ml=round(ml, 1), tris=int(len(f)), pos=b64(np.round(v - centre).astype(np.int16)), idx=b64(f.astype(np.uint32)))
-meshes = [pack('skin (input)', (0.85, 0.85, 0.9), skin, F0, body.sum() * 8 / 1000, 80000)]
+import trimesh
+sk = trimesh.Trimesh(skin, F0, process=False); sk.merge_vertices()                                 # the mesh is cut into 378 pieces along texture seams: weld before simplifying, or the seams open
+meshes = [pack('skin (input)', (0.85, 0.85, 0.9), np.asarray(sk.vertices), np.asarray(sk.faces), body.sum() * 8 / 1000, 120000)]
 stats = {}
 for g, (name, col, _) in enumerate(GROUPS):
     m = G == g; n = int(m.sum()); stats[name] = round(n * 8 / 1e6, 2)
