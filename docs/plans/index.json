@@ -3,7 +3,7 @@
  "updated": "2026-12-06",
  "files": {
   "open.json": 23,
-  "done.json": 101,
+  "done.json": 102,
   "closed.json": 29,
   "parked.json": 37
  },
@@ -11,7 +11,7 @@
   "running": 1,
   "blocked": 6,
   "planned": 16,
-  "done": 101,
+  "done": 102,
   "superseded": 21,
   "dropped": 8,
   "parked": 37
