@@ -1,0 +1,90 @@
+# Plan: body compartments, hair and cloth, limbs, and MARROW-level heads (2026-12-06, for review)
+
+**Goal.** The real body generator stops shattering, keeps tissue out of hair and clothing, covers arms and lower legs,
+and reaches MARROW-1.2's head quality inside the full body. It extends `plan-unify-head-body.md` (U1-U5) and replaces
+its U4-U5 target: the model generates compartments, not 270 named leaves.
+
+## Why it shatters now (the elf, 2026-12-06)
+
+The 300M generator at 40k steps on the elf: whole trunk organs, but bones and muscles in confetti in the arms, legs
+and head, and tissue inside her hair and cloth panels.
+
+- **Labels.** MARROW-S0.2 trained on 7 tissue types cut from CT intensity: speckled truth, so speckled output (thin fat
+  5.6x by volume, many fat pieces). MARROW-S1 switched to 14 compartments built from whole named structures
+  (`game.py`), with the coarseness set by 16 mm tokens: coherent heads from then on. The body generator is back at
+  S0.2's kind of target and finer: 270 leaves, among them intensity classes (subcutaneous fat, other fat, other lean,
+  dense unlabelled, gas; 28 of the elf's 73 L). Unsure voxels flip between neighbouring leaves. G4 agrees: Dice 0.63
+  at the 11 top groups against 0.38 at the leaves (autoencoder 0.98 / 0.94).
+- **Shell.** The body generator never saw hair or clothing; MARROW's hair and cloth augmentation (NH) is what made
+  MARROW-1.0 robust on the elf.
+- **Limbs.** About 4% of the CT scans are dedicated leg scans and under 0.1% arm scans (`body-data-census.md`); there
+  are no forearm, hand, shin or foot segments in the skeleton frames.
+
+## Why the head is worse than MARROW (same data)
+
+Not model size: MARROW's generator is about 14M parameters (width 384, 8 layers, `field_flow.py`); the body
+generator is 300M. The differences are:
+
+| | MARROW-1.2 | body generator (G5) |
+|---|---|---|
+| target | 14 compartments | 270 leaves incl. intensity classes |
+| head in training | every item a head (684 items with mirrors and hair variants), 50k + 15k steps | 61 of 1,074 scans hold a head; windows centred at random, so few hold a whole head |
+| shell | hair and cloth augmentation | bare CT skin |
+| frame | head frame (ears, eyes) | body segment frames (`head` from skull and C1) |
+| grid | 1 mm labels, 16 mm tokens | 2 mm labels, 8 mm codes in 16 mm tokens |
+
+So "big enough" is first a matter of head exposure and target, then of size.
+
+## Steps
+
+**C0. Free check (local, minutes).** Cut the existing outputs (G5 samples, the elf) to compartments after decoding
+and count pieces per compartment, against the truth cut the same way. Shows how much of the confetti is leaf flipping
+inside a compartment (cured by the cut alone) and how much is between compartments (needs C2).
+
+**C1. Body compartments (CPU).** A cut of the unified label tree (U3), as decided for the body hierarchy: physics
+units, each a union of whole named structures. Head: MARROW's 14 exactly, so the head is scored in MARROW's terms.
+Body: each bone or bone group per segment and side, muscle groups per segment and side, lungs, heart, liver, kidneys,
+spleen, gut, bladder, major vessels, breasts, brain, the fat layer under the skin, other soft tissue. Intensity classes
+are merged into the unit they sit in (the subcutaneous fat sheet is its own unit; other fat / lean / dense / gas go
+to other soft or the organ they touch). The cut's size (about 30-40 units) comes from the tree and the volumes, not a
+hand list. Check: pieces per unit in the truth (a unit whose truth is already speckled is merged further).
+
+**C2. Small A/B before the real run (Colab L4).** 30M generator, 10k steps, same windows as G3: compartment target
+(new autoencoder on compartments, as MARROW-VAE-S1) against the current leaf target cut to compartments. Scored on
+compartment Dice and pieces per unit on the 57 validation scans, and on the elf by eye. About 2-3 h L4, ~6 units.
+
+**C3. Hair and cloth on the body shell.** MARROW's NH augmentation (inflated hair shells, cloth shells, cloth mask)
+extended to the body: hair down the back, skirts, drapes and hanging panels, sleeves, as variants per training scan.
+Cloth simulated on CT bodies later (plan v8 14.14). Checked by the elf: no tissue in her hair or panels.
+
+**C4. Limbs.** Data (details in `body-data-census.md` and `limb-data-research.md`):
+
+| source | coverage | count | licence / access | status |
+|---|---|---|---|---|
+| TotalSegmentator leg and polytrauma scans | trunk into the legs | ~150 reach the thigh, ~47 legs | CC BY 4.0 | in the data now |
+| VSDFullBody | whole body, post-mortem, hands in view | up to ~104 | CC BY-NC-SA | copied privately; use waits on decision D2 (post-mortem CT) |
+| Healthy-Total-Body CTs (TCIA) | brain to feet, 30 healthy adults, 3-6 timepoints each | 30 | segmentations CC BY 4.0; CT images under NIH controlled access | needs an access request by you |
+| ENHANCE.PET 1.6k | whole/total-body PET/CT, 130 CT-derived regions | 1,683 | terms not yet read | to check |
+| NMDID | head to toe | 15,249 (filter out minors) | custom DUA bans derivative works | written question to NMDID first, by you |
+
+Labels on limb scans: TotalSegmentator `appendicular_bones` (licensed; academic key, private jobs) plus `total` and
+`tissue_types`. Frames: `body_frames.py` gains forearm, hand, shin and foot segments from those bones. Pose: CT arms
+lie along the body or above the head; segment frames carry most of the pose, a T-pose check runs on the elf.
+
+**C5. Heads at MARROW's level inside the body model.**
+- Same 14 head compartments (C1), the head-only scans (HaN-Seg, PDDCA) added as partial scans (U2), C3's hair variants.
+- Head exposure at least MARROW's: a share of windows centred on the head so the head sees at least as many training
+  items as MARROW-1.2 did (684 items × 65k steps worth); the share is set from that count, not by hand.
+- **Gate:** on MARROW's 20 test heads, every head compartment within 0.02 of MARROW-1.2's median Dice, with the body
+  compartments at C2's level or better.
+- Size: start at 300M (G5). If the head gate fails while exposure is met, a head-window scaling check (300M vs 1B,
+  short runs) before the long run; costed and asked first.
+
+**C6. Real run.** After C0-C5 pass: one long schedule (G5 showed late gains), costed and asked first.
+
+## Decisions needed
+
+- D2: post-mortem CT (VSDFullBody, later possibly NMDID) for limbs, yes or no.
+- HaN-Seg (CC BY-ND): private training only, or left out.
+- Healthy-Total-Body CTs: you request NIH controlled access (I can prepare the text).
+- NMDID: whether to write to them about trained models under their DUA (you send it).
