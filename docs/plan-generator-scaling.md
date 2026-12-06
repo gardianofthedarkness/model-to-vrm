@@ -107,3 +107,90 @@ arms run one after another (one 7k-token window already fills the card, so packi
 
 The plan priced G3 at ~35 units; the measured window cost puts it at 50–150. The first 15 minutes on an A100 narrow
 this range before most of the cost is spent.
+
+## G3 results: scaling arms (2026-12-06)
+
+All arms 10k steps on Colab L4 / A100, scored on the final check: every one of the 57 validation scans, one 4,000-token
+window per region centre (117 windows), sampled from noise (Euler, 32 steps), decoded by the T2 autoencoder. Intervals
+are 95% paired bootstrap over windows (window noise only; one seed per arm).
+
+| arm | sampled Dice | thorax | lumbar | pelvis | thighs |
+|---|---|---|---|---|---|
+| autoencoder (ceiling) | 0.944 | 0.941 | 0.944 | 0.951 | 0.945 |
+| 30M | 0.192 [0.184, 0.200] | 0.158 | 0.195 | 0.240 | 0.230 |
+| 100M | 0.259 [0.245, 0.272] | 0.202 | 0.256 | 0.341 | 0.328 |
+| 300M | 0.299 [0.284, 0.316] | 0.233 | 0.285 | 0.399 | 0.392 |
+
+- **Size helps, with shrinking returns:** 30M → 100M +0.067 [+0.061, +0.073]; 100M → 300M +0.041 [+0.037, +0.045].
+- **Label filter (30M:f): no gain.** −0.003 [−0.005, −0.001] on the 83 windows of filter-clean scans. Not used in T4.
+- **Loss-weighted scan sampling (30M:w): slightly worse,** −0.005 [−0.006, −0.003]. Not used in T4.
+- **Without the 109 lower-body-only scans (30M:p):** thorax +0.011 [+0.008, +0.014], lumbar +0.008 [+0.004, +0.011],
+  pelvis and thighs unchanged. Partial scans seem to cost the upper body a little: a possible failure of the
+  partial-data rule (14.15), one seed only. To recheck in T4 (per-token region weights or a region token) before the
+  head-only scans of the head/body merge are added.
+
+## G4 results: where the generator fails (2026-12-06)
+
+**Coarse vs fine.** The same 117 windows scored at each depth of the label tree (depth 1 = 11 groups such as bone,
+muscle, organs; depth 9 = all 270 leaves):
+
+| | depth 1 | 2 | 3 | 5 | 7 | 9 (leaves) |
+|---|---|---|---|---|---|---|
+| autoencoder | 0.981 | 0.952 | 0.940 | 0.945 | 0.944 | 0.944 |
+| 30M | 0.520 | 0.353 | 0.267 | 0.241 | 0.198 | 0.192 |
+| 100M | 0.557 | 0.395 | 0.314 | 0.304 | 0.267 | 0.259 |
+| 300M | 0.578 | 0.421 | 0.341 | 0.340 | 0.309 | 0.299 |
+
+The generator already misses the coarse layout (0.58 against 0.98), not only the fine labels. Most of the loss is
+in the first three depths: which tissue goes where, not which named muscle.
+
+**Diagnostics** on the 300M (every third final window, 39 windows; Dice at depths 1 / 3 / 9):
+
+| test | depth 1 | depth 3 | leaves |
+|---|---|---|---|
+| Euler 32 steps (as G3) | 0.562 | 0.335 | 0.292 |
+| Euler 128 steps | 0.558 | 0.332 | 0.289 |
+| Heun 32 steps | 0.557 | 0.330 | 0.287 |
+| without shell tokens | 0.351 | 0.245 | 0.235 |
+| without skeleton tokens | 0.562 | 0.335 | 0.292 |
+| one step from pure noise (t = 0) | 0.544 | 0.304 | 0.277 |
+| one step from t = 0.10 / 0.25 / 0.50 | 0.690 / 0.830 / 0.912 | 0.468 / 0.653 / 0.794 | 0.421 / 0.613 / 0.784 |
+
+- **The sampler is not the problem:** more steps or a second-order sampler change nothing.
+- **The shell is used** (removing it drops coarse Dice from 0.56 to 0.35). Removing the skeleton tokens changes
+  nothing, but this is not a real test: every token's segment frame already carries the skeleton.
+- **Sampling equals one step from pure noise** (0.56 against 0.54): the model mostly predicts the average body for the
+  shell and adds little in the later steps. With 10–25% of the true signal it reaches 0.69–0.83. This is underfitting,
+  not a sampling or conditioning failure, so the cure is more training.
+
+## G5 result: 300M trained longer (2026-12-06)
+
+The 300M continued from its 10k checkpoint to 40k steps (a new one-cycle schedule over the added 30k steps), Colab A100
+80 GB, 0.54 s/step, peak 27 GB, about 4.5 h (~60 units). Same final check as G3.
+
+| | 300M, 10k steps | 300M, 40k steps |
+|---|---|---|
+| held-out loss | 0.377 | 0.301 |
+| sampled Dice (leaves) | 0.299 | 0.381 |
+| thorax / lumbar / pelvis / thighs | 0.233 / 0.285 / 0.399 / 0.392 | 0.307 / 0.364 / 0.489 / 0.488 |
+| coarse (depth 1) | 0.578 | 0.627 |
+
+- Better on 115 of 117 windows; every region +0.07 to +0.10.
+- **Four times the steps gained twice what three times the size gained** (+0.082 against +0.041 for 100M → 300M).
+  At this data size the generator is short of training, not of parameters.
+- Held-out loss was nearly flat from 10k to 15k and the Dice gain came late, mostly while the learning rate decayed
+  (30k–40k). T4 should be one long schedule, not stacked short runs.
+- Results: `t3_flow_long/300m/` (checkpoint, result, samples) on the private HF dataset.
+
+## Decision for T4
+
+- **Size 300M.** 1B is not justified yet: the measured gain from training longer is larger, and a 1B step would cost
+  about 3× on the same card.
+- **Length: as long as the budget allows, one schedule.** Held-out loss was still falling at 40k (0.311 → 0.303 →
+  0.301 over the last 10k). The next point to measure is about 100k steps (~15 A100 hours, ~200 units); asked
+  and costed before it starts.
+- **Data: the merged head and body set first** (plan-unify-head-body.md, U2–U4), so T4 trains once on the final label
+  tree.
+- No label filter and no loss-weighted sampling. The partial-data effect is rechecked inside T4.
+- A side-by-side animation (truth, autoencoder, 30M, 100M, 300M at 10k and 40k, four validation windows) is kept only
+  on the private HF dataset (`t3_flow/g4/anim/`), as no scan render goes into a report.
