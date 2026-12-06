@@ -1,83 +1,79 @@
 {
  "project": "MARROW interior model (head and body)",
- "updated": "2026-12-05",
+ "updated": "2026-12-06",
  "files": {
-  "open.json": 27,
-  "parked.json": 37,
-  "done.json": 97,
-  "closed.json": 29
+  "open.json": 23,
+  "done.json": 101,
+  "closed.json": 29,
+  "parked.json": 37
  },
  "status_counts": {
-  "done": 97,
-  "dropped": 8,
-  "superseded": 21,
-  "parked": 37,
+  "running": 1,
   "blocked": 6,
   "planned": 16,
-  "running": 2,
-  "ready": 3
+  "done": 101,
+  "superseded": 21,
+  "dropped": 8,
+  "parked": 37
  },
  "by_track": {
   "body-autoencoder": {
+   "blocked": 1,
+   "planned": 1,
    "done": 7,
    "superseded": 2,
-   "dropped": 2,
-   "planned": 1,
-   "blocked": 1
+   "dropped": 2
   },
   "body-data": {
-   "done": 20,
-   "parked": 2,
+   "blocked": 2,
    "planned": 5,
+   "done": 20,
    "superseded": 1,
    "dropped": 1,
-   "blocked": 2
+   "parked": 2
   },
   "body-generator": {
-   "dropped": 1,
-   "done": 7,
-   "parked": 5,
-   "superseded": 5,
-   "planned": 3,
-   "ready": 3,
    "blocked": 2,
-   "running": 1
+   "planned": 3,
+   "done": 11,
+   "superseded": 5,
+   "dropped": 1,
+   "parked": 5
   },
   "head-data": {
+   "planned": 1,
    "done": 8,
-   "parked": 4,
-   "planned": 1
+   "parked": 4
   },
   "head-model": {
+   "blocked": 1,
+   "planned": 2,
    "done": 31,
    "superseded": 4,
-   "parked": 18,
    "dropped": 1,
-   "blocked": 1,
-   "planned": 2
+   "parked": 18
   },
   "infra": {
    "done": 2
   },
   "release": {
-   "done": 3,
-   "running": 1
+   "running": 1,
+   "done": 3
   },
   "research": {
+   "planned": 4,
    "done": 11,
-   "dropped": 2,
    "superseded": 9,
-   "parked": 6,
-   "planned": 4
+   "dropped": 2,
+   "parked": 6
   },
   "tissue": {
    "done": 8,
-   "parked": 2,
-   "dropped": 1
+   "dropped": 1,
+   "parked": 2
   }
  },
  "current_focus": [
-  "G3",
   "G4",
   "U1",
   "U2",

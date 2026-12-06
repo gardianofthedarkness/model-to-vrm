@@ -1,8 +1,168 @@
 {
  "schema": "schema.json",
- "updated": "2026-12-05",
+ "updated": "2026-12-06",
  "note": "Achieved milestones, runs and releases (archived).",
  "items": [
+  {
+   "id": "G3p",
+   "name": "Partial data side arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "30M arm (30M:p) without the 109 lower-body-only training scans vs the baseline with them (plan rule 14.15); other regions must not drop.",
+   "outcome": "Without the lower-body-only scans: Dice 0.198 vs 0.192; thorax 0.169 vs 0.158, lumbar 0.203 vs 0.195, pelvis and thighs equal. Adding those scans may cost the upper regions about 0.01; one seed, check in G4.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-06"
+   },
+   "results": [
+    {
+     "metric": "loss / Dice",
+     "value": "0.512 / 0.198",
+     "scope": "117 windows"
+    },
+    {
+     "metric": "thorax / lumbar",
+     "value": "0.169 / 0.203",
+     "scope": "vs 0.158 / 0.195 with them"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "E6",
+   "name": "Label filter side arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "30M arm (30M:f) trained on E3-filtered labels vs the unfiltered 30M baseline, scored on filter-clean scans; 7% of training tokens fall under the filter.",
+   "outcome": "Label filter: loss 0.526, Dice 0.189 vs 0.523 / 0.192 without; no effect at 30M (filter-clean subset still to score in G4).",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-06"
+   },
+   "results": [
+    {
+     "metric": "loss / Dice",
+     "value": "0.526 / 0.189",
+     "scope": "117 windows"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "E5",
+   "name": "Weighted scan sampling arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "30M arm (30M:w) with loss-weighted scan sampling vs uniform sampling in the 30M baseline.",
+   "outcome": "Weighted scan sampling: held-out loss 0.512 (vs 0.523) but Dice 0.187 (vs 0.192); a training-loss gain that does not reach the output.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-06"
+   },
+   "results": [
+    {
+     "metric": "loss / Dice",
+     "value": "0.512 / 0.187",
+     "scope": "117 windows"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "G3",
+   "name": "Generator scaling arms",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "30M / 100M / 300M flow generators trained 10k steps each on all 1,074 training scans, logging held-out loss and sampled-window Dice, to pick the size for the real run.",
+   "outcome": "All six arms done on a Colab L4, 166 min for the side arms. Bigger is better in every region; neither the label filter nor weighted sampling changed Dice at 30M; leaving out the lower-body-only scans raised thorax/lumbar by about 0.01 (one seed).",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-06"
+   },
+   "results": [
+    {
+     "metric": "30M loss / Dice",
+     "value": "0.523 / 0.192",
+     "scope": "117 windows, 57 val scans"
+    },
+    {
+     "metric": "100M loss / Dice",
+     "value": "0.429 / 0.259",
+     "scope": "same"
+    },
+    {
+     "metric": "300M loss / Dice",
+     "value": "0.376 / 0.299",
+     "scope": "same"
+    },
+    {
+     "metric": "300M Dice pelvis / thighs / thorax / lumbar",
+     "value": "0.399 / 0.392 / 0.233 / 0.285",
+     "scope": "same"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Steps (status updated 2026-12-05)"
+  },
   {
    "id": "M13",
    "name": "Label autoencoder compression",
