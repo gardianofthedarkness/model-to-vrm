@@ -41,6 +41,14 @@ So "big enough" is first a matter of head exposure and target, then of size.
 and count pieces per compartment, against the truth cut the same way. Shows how much of the confetti is leaf flipping
 inside a compartment (cured by the cut alone) and how much is between compartments (needs C2).
 
+**C0 result (2026-12-06, 4 validation windows + the elf).** The truth itself is shattered: 2,900-7,000 pieces per
+window, about 95% of them from intensity classes (gas, dense unlabelled, other fat, other lean, unnamed skeletal
+muscle, subcutaneous fat). The 300M at 40k reproduces that count (4,200-7,100 pieces), mostly in the same classes; named
+structures are nearly whole in the trunk (a few leaf flips: psoas right 174 pieces vs 3, erector spinae 96 vs 9).
+Cutting to tree depth 2 brings the model's pieces close to the truth's (1.0-1.4x). So the labeller is the cause, as in
+MARROW-S0.2: the intensity classes must be absorbed into whole units in C1, not kept as targets. The elf's limb
+confetti is a separate cause (no limb data, C4).
+
 **C1. Body compartments (CPU).** A cut of the unified label tree (U3), as decided for the body hierarchy: physics
 units, each a union of whole named structures. Head: MARROW's 14 exactly, so the head is scored in MARROW's terms.
 Body: each bone or bone group per segment and side, muscle groups per segment and side, lungs, heart, liver, kidneys,
