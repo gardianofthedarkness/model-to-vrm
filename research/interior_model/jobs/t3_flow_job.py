@@ -18,7 +18,7 @@ Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; re
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -50,6 +50,17 @@ def arm_main(arm, sp, out):
     for t, ls in enumerate(I['target_leaves']): U[t, ls] = True
     lot = np.full(NT, -1, np.int64)
     for k, l in enumerate(I['leaves']): lot[l] = k
+    par = I['parent']; dep = lambda t: 0 if t >= len(par) else (0 if par[t] is None or par[t] < 0 else 1 + dep(par[t]))
+    def top(t):                                                                           # ancestor at the tree's first level
+        while dep(t) > 1: t = par[t]
+        return t
+    A1 = np.array([top(n) for n in I['leaves']]); TC1 = np.full(NT + 1, -1, np.int64)       # leaf -> first-level class; target -> class, or -1 if it spans several
+    for t in range(NT):
+        q = np.unique(A1[U[t]]); TC1[t] = q[0] if len(q) == 1 else -1
+    def coarse(pred, tgt):
+        m = tgt != NONE; t = TC1[tgt[m]]; p = A1[pred[m]]; k = t >= 0; t, p = t[k], p[k]
+        nt = np.bincount(t, minlength=NT); npd = np.bincount(p, minlength=NT); tp = np.bincount(t[t == p], minlength=NT)
+        return [round(float(2 * tp[c] / (nt[c] + npd[c])), 4) for c in np.flatnonzero(nt >= 10)]
     mean, std = np.array(st['mean'], np.float32), np.array(st['std'], np.float32)
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
     def load_scan(c):
@@ -63,14 +74,20 @@ def arm_main(arm, sp, out):
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
     fl = BodyFlow(C=64, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
-    opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S, pct_start=0.05)
+    opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
+    c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
+    base = 0                                                                              # extension: a finished run's checkpoint (its schedule spent) continues with the same one-cycle schedule over the added steps
+    sb = c0.get('sched_base', 0) if c0 is not None else 0
+    if c0 is not None and 'opt' in c0 and c0['step'] < S: base = sb if c0['sched']['total_steps'] + sb > c0['step'] else c0['step']
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S - base, pct_start=0.05)
     os.makedirs(out, exist_ok=True); hist = []; vhist = []; shist = []; s0 = 1; last = np.ones(len(SC))
-    if os.path.exists(os.path.join(out, 'flow.pt')):
-        c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False)
+    if c0 is not None:
         if 'opt' in c0 and c0['step'] < S:
-            fl.load_state_dict(c0['state_dict']); opt.load_state_dict(c0['opt']); sched.load_state_dict(c0['sched']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']
+            fl.load_state_dict(c0['state_dict']); opt.load_state_dict(c0['opt']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']
+            if base == sb: sched.load_state_dict(c0['sched'])
+            else: log(arm, 'extending a finished run from step', base, 'to', S, '(new one-cycle schedule over the added steps)')
             last = np.array(c0.get('last', last)); s0 = c0['step'] + 1; rng = np.random.default_rng(s0); log(arm, 'resumed at step', c0['step'])
-    save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
+    save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
                                          arm=arm, d=d, layers=layers, C=64, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
@@ -108,7 +125,7 @@ def arm_main(arm, sp, out):
                 for a in li: win[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
                 tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
                 sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
-                res['%s|%s' % (c, r)] = dict(tokens=len(ii), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+                res['%s|%s' % (c, r)] = dict(tokens=len(ii), coarse=coarse(pg, tg), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
                 if keep: kept['%s|%s' % (c, r)] = np.c_[sc.idx[ii], zs].astype(np.float16)
         fl.train()
         def agg(keys):
@@ -116,6 +133,7 @@ def arm_main(arm, sp, out):
             return dict(n=len(keys), dice=float(np.mean([a for a, b in p])) if p else None, dice_ae=float(np.mean([b for a, b in p])) if p else None,
                         set_acc=float(np.mean([res[k]['set_acc'] for k in keys])) if keys else None)
         summ = dict(all=agg(list(res)), **{r: agg([k for k in res if k.endswith('|' + r)]) for r in REGIONS})
+        if res and any(res[k].get('coarse') for k in res): summ['all']['dice_coarse'] = float(np.mean([v for k in res for v in res[k]['coarse']]))
         return res, summ, kept
     NSV = va[:: max(1, len(va) // E('NSV', 8))][:E('NSV', 8)]
     tt = time.time()
@@ -141,7 +159,7 @@ def arm_main(arm, sp, out):
             log(arm, 'step %d loss %.4f | %.3f s/step | peak %.1f GB | RAM %.1f GB | %.1fM' % (step, np.mean(hist[-250:]), (time.time() - tt) / (step - s0 + 1), peak(), ram(), npar / 1e6))
         if step % EV == 0 or step == S:
             vhist.append((step, val_loss())); _, sm, _ = sample_eval(NSV); shist.append((step, sm))
-            log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
+            log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / (S - s0 + 1), peak_gb=peak(),
@@ -177,6 +195,9 @@ if __name__ == '__main__':
         for a in arms:
             f = '%s/%s/flow.pt' % (OUT, a.replace(':', '_'))
             if a not in done and f in fl_: hf_hub_download(repo, f, repo_type='dataset', local_dir='.'); log('checkpoint found for', a)
+            elif a not in done and os.environ.get('INIT_FROM'):
+                import shutil; src = os.environ['INIT_FROM'] % a.replace(':', '_'); p = hf_hub_download(repo, src, repo_type='dataset')
+                os.makedirs(os.path.dirname(f), exist_ok=True); shutil.copy(p, f); log('starting', a, 'from', src)
         if done: log('already done (skipped):', sorted(done))
     stop = threading.Event()
     def uploader():
