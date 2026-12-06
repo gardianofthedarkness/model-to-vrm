@@ -82,6 +82,26 @@ lie along the body or above the head; segment frames carry most of the pose, a T
 
 **C6. Real run.** After C0-C5 pass: one long schedule (G5 showed late gains), costed and asked first.
 
+## Training design: one model, staged by region with replay (decided 2026-12-06)
+
+One shared generator over the whole body; separate region models are ruled out (user: the transition between models
+loses whole-body context). Training goes by region instead of one mixed batch:
+
+1. **Trunk** (most data; the current base).
+2. **Head**: MARROW's 14 compartments, head-only scans, hair variants, plus trunk replay.
+3. **Legs**, then **arms** (C4 data), each with replay of the earlier regions.
+4. **Whole bodies**: a short mixed run so neck, shoulders and hips join (windows condition on neighbours by
+   diffusion forcing).
+
+Two conditions:
+- **Replay against forgetting.** Each stage mixes in a share of earlier regions; the share is set by a forgetting gate
+  (no earlier region drops more than 0.01 compartment Dice), not by hand.
+- **One label tree, per-region cuts.** Each region's compartments are a cut of the one tree; the autoencoder learns
+  their union once (later stages only add output classes), so the codes stay valid across stages.
+
+**C2b. Staging test (Colab L4, ~3-4 h, under 10 units).** 30M, trunk then head: fine-tune without replay vs with
+replay, against one mixed run over trunk and head. Measures forgetting before the long run is committed.
+
 ## Decisions needed
 
 - D2: post-mortem CT (VSDFullBody, later possibly NMDID) for limbs, yes or no.
