@@ -1,0 +1,163 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Plan item",
+ "type": "object",
+ "required": [
+  "id",
+  "name",
+  "track",
+  "era",
+  "status",
+  "horizon",
+  "summary",
+  "outcome",
+  "dates",
+  "results",
+  "cost",
+  "depends_on",
+  "open_questions",
+  "artifacts",
+  "source"
+ ],
+ "properties": {
+  "id": {
+   "type": "string"
+  },
+  "name": {
+   "type": "string"
+  },
+  "track": {
+   "enum": [
+    "head-model",
+    "head-data",
+    "tissue",
+    "body-data",
+    "body-autoencoder",
+    "body-generator",
+    "release",
+    "research",
+    "infra"
+   ]
+  },
+  "era": {
+   "enum": [
+    "head",
+    "body-design",
+    "body-current"
+   ]
+  },
+  "status": {
+   "enum": [
+    "done",
+    "running",
+    "ready",
+    "blocked",
+    "planned",
+    "parked",
+    "dropped",
+    "superseded"
+   ]
+  },
+  "horizon": {
+   "enum": [
+    "now",
+    "later",
+    null
+   ]
+  },
+  "summary": {
+   "type": "string"
+  },
+  "outcome": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "dates": {
+   "type": "object",
+   "properties": {
+    "planned": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "finished": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "results": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "metric": {
+      "type": "string"
+     },
+     "value": {},
+     "scope": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "cost": {
+   "type": "object",
+   "properties": {
+    "where": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "hours": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "units": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "usd": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   }
+  },
+  "depends_on": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "open_questions": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "artifacts": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "source": {
+   "type": "string"
+  }
+ }
+}

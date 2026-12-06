@@ -2,7 +2,7 @@
 
 Drafted 2026-11-24, for review. Status: **draft, nothing here is decided until the user signs off the decisions in §9.**
 It builds on [sit-physics-research-handoff.md](sit-physics-research-handoff.md) (the experiments so far, Tests 1–5) and takes its
-input from the interior model ([interior-model-plan-v7.md](../interior-model-plan-v7.md), milestone 21 *Rig*).
+input from the interior model ([interior-model-plan-v7.md](../archive/interior-model-plan-v7.md), milestone 21 *Rig*).
 
 ## 1. Why a plan now
 

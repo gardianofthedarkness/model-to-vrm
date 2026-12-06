@@ -1,0 +1,145 @@
+{
+ "project": "MARROW interior model (head and body)",
+ "updated": "2026-12-05",
+ "files": {
+  "open.json": 27,
+  "parked.json": 37,
+  "done.json": 97,
+  "closed.json": 29
+ },
+ "status_counts": {
+  "done": 97,
+  "dropped": 8,
+  "superseded": 21,
+  "parked": 37,
+  "blocked": 6,
+  "planned": 16,
+  "running": 2,
+  "ready": 3
+ },
+ "by_track": {
+  "body-autoencoder": {
+   "done": 7,
+   "superseded": 2,
+   "dropped": 2,
+   "planned": 1,
+   "blocked": 1
+  },
+  "body-data": {
+   "done": 20,
+   "parked": 2,
+   "planned": 5,
+   "superseded": 1,
+   "dropped": 1,
+   "blocked": 2
+  },
+  "body-generator": {
+   "dropped": 1,
+   "done": 7,
+   "parked": 5,
+   "superseded": 5,
+   "planned": 3,
+   "ready": 3,
+   "blocked": 2,
+   "running": 1
+  },
+  "head-data": {
+   "done": 8,
+   "parked": 4,
+   "planned": 1
+  },
+  "head-model": {
+   "done": 31,
+   "superseded": 4,
+   "parked": 18,
+   "dropped": 1,
+   "blocked": 1,
+   "planned": 2
+  },
+  "infra": {
+   "done": 2
+  },
+  "release": {
+   "done": 3,
+   "running": 1
+  },
+  "research": {
+   "done": 11,
+   "dropped": 2,
+   "superseded": 9,
+   "parked": 6,
+   "planned": 4
+  },
+  "tissue": {
+   "done": 8,
+   "parked": 2,
+   "dropped": 1
+  }
+ },
+ "current_focus": [
+  "G3",
+  "G4",
+  "U1",
+  "U2",
+  "U3",
+  "U4",
+  "U5"
+ ],
+ "pending_decisions": [
+  {
+   "id": "MARROW-S1.1b",
+   "question": "Whether to run it at all, given the gap is generalisation to unseen heads"
+  },
+  {
+   "id": "MARROW-S2.0",
+   "question": "Starts after S1 is accepted; listed as later in the MARROW-body plan"
+  },
+  {
+   "id": "cloth-sim-aug",
+   "question": "Lying-down CT soft tissue under standing cloth needs a pose/gravity input or standing data"
+  },
+  {
+   "id": "hand-foot-sets",
+   "question": "PIANO data terms and ages to confirm"
+  },
+  {
+   "id": "U2",
+   "question": "HaN-Seg is no-derivatives: keep it in the body model and run a separate public variant without it, or leave it out from the start (losing 42 of 151 heads)?"
+  },
+  {
+   "id": "U2",
+   "question": "2 mm head detail: accept that teeth and eyelids are finer than 2 mm, with a 1 mm head detail stage possible later?"
+  },
+  {
+   "id": "U5",
+   "question": "HaN-Seg in public weights: one extra generator run for a public variant without HaN-Seg, or exclude it from the start?"
+  },
+  {
+   "id": "U5",
+   "question": "Cost table for the run to be approved before launch."
+  }
+ ],
+ "docs": {
+  "active": [
+   "docs/plan-generator-scaling.md",
+   "docs/plan-unify-head-body.md",
+   "docs/model-registry.md"
+  ],
+  "archived": [
+   "docs/archive/interior-model-plan-v6.md",
+   "docs/archive/interior-model-plan-v7.md",
+   "docs/archive/interior-model-plan-v8.md",
+   "docs/archive/plan-finer-tokens.md"
+  ]
+ },
+ "statuses": {
+  "done": "ran and has a result",
+  "running": "in progress now",
+  "ready": "fully specified, can start (or queued)",
+  "blocked": "waits on another item or a decision",
+  "planned": "agreed, not yet specified to start",
+  "parked": "old idea not carried forward",
+  "dropped": "decided against",
+  "superseded": "replaced by a later design"
+ }
+}

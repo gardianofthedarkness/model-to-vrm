@@ -2,7 +2,7 @@
 
 > **Read section 12 first.** Version 6.4 (2026-11-22) changes what the model generates: a learned 3D code of the CT volume, not Gaussians, and sets the final goal as one model for the whole body. Sections 2, 3 and step 4a/4b below describe the Gaussian design and are kept as the record of what was tried.
 
-**Status: the working plan from 2026-11-22.** It replaces the learned part of version 5.1 ([interior-model-handout.md](interior-model-handout.md)) and keeps that document's mechanics, clothing and rig sections, which are cited here by section number. Version 6 comes from the eighth review round, which proposed the persistent 3D field and the Gaussian head, and from the T0b trials run the same day. Version 6.1 adds the ninth round: bidirectional creation first, the optional description, coarse-to-fine generation, modality noise and editing (rows 8–12 of section 1). Version 6.2 folds in the tenth round, a review of 6.1 (rows 13–18 of section 1; all six accepted). Nothing in it has been trained.
+**Status: the working plan from 2026-11-22.** It replaces the learned part of version 5.1 ([interior-model-handout.md](../interior-model-handout.md)) and keeps that document's mechanics, clothing and rig sections, which are cited here by section number. Version 6 comes from the eighth review round, which proposed the persistent 3D field and the Gaussian head, and from the T0b trials run the same day. Version 6.1 adds the ninth round: bidirectional creation first, the optional description, coarse-to-fine generation, modality noise and editing (rows 8–12 of section 1). Version 6.2 folds in the tenth round, a review of 6.1 (rows 13–18 of section 1; all six accepted). Nothing in it has been trained.
 
 ## 0. The idea in one paragraph
 

@@ -71,7 +71,7 @@ have not been reconciled.
 The plans already name the target:
 - milestone M4 Rig (`docs/milestones.md:16`);
 - the handout's finish line "fit once, bind once, play a motion clip not seen before" (`docs/interior-model-handout.md:188`);
-- v7 milestone 21 Rig and milestone 23 Limbs, "fingers and toes by the existing optimization" (`docs/interior-model-plan-v7.md:425-427`);
+- v7 milestone 21 Rig and milestone 23 Limbs, "fingers and toes by the existing optimization" (`docs/archive/interior-model-plan-v7.md:425-427`);
 - the PINN, parked until this stage (v7:261).
 
 ---

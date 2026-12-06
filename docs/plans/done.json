@@ -1,0 +1,4250 @@
+{
+ "schema": "schema.json",
+ "updated": "2026-12-05",
+ "note": "Achieved milestones, runs and releases (archived).",
+ "items": [
+  {
+   "id": "M13",
+   "name": "Label autoencoder compression",
+   "track": "body-autoencoder",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Label autoencoder trained on 1,080 training scans: are thin structures kept at 12 mm or 24 mm tokens (A3, W5).",
+   "outcome": "12 mm tokens keep the anatomy the rig needs; a plain transformer at ~43,000 tokens per body is viable; Mamba not needed. Both runs still improving (lower bounds).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "median Dice, 12 mm tokens",
+     "value": 0.84,
+     "scope": "89 test scans, 122 classes"
+    },
+    {
+     "metric": "median Dice, 24 mm tokens",
+     "value": 0.69,
+     "scope": "89 test scans"
+    },
+    {
+     "metric": "fat thickness error, 12 mm",
+     "value": "0.56 mm",
+     "scope": "89 test scans"
+    },
+    {
+     "metric": "tokens for a 75-litre body, 12 mm",
+     "value": 43400,
+     "scope": "estimate"
+    }
+   ],
+   "cost": {
+    "where": "A100",
+    "hours": 2.13,
+    "units": null,
+    "usd": 5.3
+   },
+   "depends_on": [
+    "M9"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.9"
+  },
+  {
+   "id": "T1",
+   "name": "Body autoencoder test",
+   "track": "body-autoencoder",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "100 train / 20 val scans, 10k steps per arm: latent 16/32/64 channels x set vs node targets.",
+   "outcome": "Leaf-set loss with 64 channels chosen for T2 (plus a 128 arm); failures are rare hand bones, a sampling problem; topology has extra specks and some real splits.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-02"
+   },
+   "results": [
+    {
+     "metric": "mean leaf Dice 64 set",
+     "value": 0.819,
+     "scope": "20 val scans"
+    },
+    {
+     "metric": "set accuracy 64 set",
+     "value": "94.7 %",
+     "scope": "20 val scans"
+    },
+    {
+     "metric": "leaf accuracy 64 set",
+     "value": "96.0 %",
+     "scope": "20 val scans"
+    },
+    {
+     "metric": "leaf Dice median 64 set",
+     "value": 0.914,
+     "scope": "val, 2,091 leaf-scan pairs"
+    },
+    {
+     "metric": "pairs with extra pieces",
+     "value": "84 %",
+     "scope": "val"
+    },
+    {
+     "metric": "real splits",
+     "value": "15 %",
+     "scope": "named pairs, 6 val scans"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": 4.47,
+    "units": 10,
+    "usd": null
+   },
+   "depends_on": [
+    "D4"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t1_ae/",
+    "t1_eval.py",
+    "t1_eval_report.py",
+    "t1_islands.py",
+    "commit 8a0dbaa"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "T1b",
+   "name": "Rare-and-thin fix test",
+   "track": "body-autoencoder",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Arms on T1's 100/20 scans, 10k steps: 64:set:r (leaf-balanced crops), 64:set:rs (+ Skeleton Recall), 128:set:rs; T1's 64:set is the baseline.",
+   "outcome": "Leaf-balanced crops fix the rare structures; the skeleton loss gives a small thin-structure gain but adds stray pieces; 64 channels are enough.",
+   "dates": {
+    "planned": "2026-12-03",
+    "finished": "2026-12-04"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T1",
+    "D5",
+    "topology-terms"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_ae.py",
+    "jobs/t1_ae_job.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "T1d",
+   "name": "Finer tokens test",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "Colab A100 run, 10k steps, three new arms in parallel against the 16 mm curve-head baseline: deeper 2 mm refiner, 8 mm tokens (8 channels each), and both.",
+   "outcome": "Token resolution was the limit: 8 mm tokens lift thin Dice by +0.10 and halve missed structures; the deeper refiner hurts on both token sizes. Choice for T2: 8 mm tokens, 8 channels, curve head, leaf-balanced crops, no refiner, per-structure clean-up.",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": "2026-12-04"
+   },
+   "results": [
+    {
+     "metric": "all Dice, 8 mm tokens",
+     "value": 0.902,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "thin Dice, 8 mm tokens",
+     "value": 0.786,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "rare Dice, 8 mm tokens",
+     "value": 0.908,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "share missed, 8 mm tokens",
+     "value": "0.9 %",
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "thin Dice, 16 mm curve head baseline",
+     "value": 0.688,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "peak GB, 8 mm tokens",
+     "value": 10.5,
+     "scope": "three arms sharing one GPU"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "ae-grid-check"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t1d_ae"
+   ],
+   "source": "docs/archive/plan-finer-tokens.md#Result (full run t1d_ae)"
+  },
+  {
+   "id": "ae-grid-check",
+   "name": "Token grid check",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "Compared the 16 mm token model against the truth downsampled to 4, 8 and 16 mm grids, and counted structures per token, to find what limits thin-structure accuracy.",
+   "outcome": "The model already keeps about 4 mm detail; errors pile into tokens holding many structures; 128 vs 64 channels gave no gain, so spatial token resolution is the likely limit. Led to the design: even 8 mm tokens inside the body, air skipped, finer upgrade only at boundaries.",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": "2026-12-04"
+   },
+   "results": [
+    {
+     "metric": "thin Dice, model (16 mm tokens)",
+     "value": 0.688,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "thin Dice, truth on 4 mm grid",
+     "value": 0.734,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "all Dice, model (16 mm tokens)",
+     "value": 0.856,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "all Dice, truth on 4 mm grid",
+     "value": 0.883,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "16 mm body tokens holding 2+ structures",
+     "value": "84 %",
+     "scope": "validation mean"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "grid_check.py"
+   ],
+   "source": "docs/archive/plan-finer-tokens.md#What the grid check showed"
+  },
+  {
+   "id": "T2",
+   "name": "Full body autoencoder",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "The 8 mm token autoencoder (8:set:rk8) trained on all 1,074 training scans for 50k steps; its codes are what the generator learns.",
+   "outcome": "Passed against the head model's per-compartment autoencoder scores; only 2 of 222 structures below 0.69 median Dice. Stray-piece spill for left quadratus lumborum, erector spinae and obturator internus is fixed by clean-up; right psoas 1.45x is not.",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": "2026-12-05"
+   },
+   "results": [
+    {
+     "metric": "Dice",
+     "value": 0.945,
+     "scope": "57 val scans"
+    },
+    {
+     "metric": "thin Dice",
+     "value": 0.874,
+     "scope": "57 val scans"
+    },
+    {
+     "metric": "Dice",
+     "value": 0.947,
+     "scope": "same 20 val scans as the tests"
+    },
+    {
+     "metric": "held-out loss",
+     "value": 0.0657,
+     "scope": "64 fixed val crops, 50k steps"
+    },
+    {
+     "metric": "s/step",
+     "value": 0.34,
+     "scope": "Colab A100"
+    },
+    {
+     "metric": "peak GB",
+     "value": 10.6,
+     "scope": "Colab A100"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100",
+    "hours": 4.7,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T1d",
+    "ae-cleanup"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t2_ae/"
+   ],
+   "source": "docs/archive/plan-finer-tokens.md#Full body autoencoder (T2) result"
+  },
+  {
+   "id": "ae-cleanup",
+   "name": "Per-structure clean-up",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "Post-step per structure (largest piece, filled holes), picked on half the validation scans and scored on the other half; replaces the dropped topology losses.",
+   "outcome": "Largest piece picked most often; kept as the default post-step after decoding.",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": "2026-12-05"
+   },
+   "results": [
+    {
+     "metric": "all Dice, 8 mm arm before / after",
+     "value": "0.902 / 0.908",
+     "scope": "20 validation scans, 2-fold"
+    },
+    {
+     "metric": "all Dice, T2 before / after",
+     "value": "0.945 / 0.950",
+     "scope": "57 validation scans, 2-fold"
+    },
+    {
+     "metric": "thin Dice, T2 before / after",
+     "value": "0.874 / 0.887",
+     "scope": "57 validation scans, 2-fold"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T1d"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/plan-finer-tokens.md#Result (full run t1d_ae)"
+  },
+  {
+   "id": "v7-M1",
+   "name": "Measure soft layers",
+   "track": "body-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Skin, fat, fascia and bone measured on CT rays through the pelvis (old label T0a).",
+   "outcome": "Pelvis soft layers repeat to 0.3-1 mm on 408 adults.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "layer repeatability",
+     "value": "0.3-1 mm",
+     "scope": "408 adult pelvises"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#13"
+  },
+  {
+   "id": "v6-step2",
+   "name": "Dataset split by person",
+   "track": "body-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Per-person dataset (volume, spacing, exterior, age/sex, labels, usable region) with counts per region and the official person split.",
+   "outcome": "Counts done; official TotalSegmentator split adopted (train 1,080 / val 57 / test 89 adults); pelvis 409 whole, thigh 75 (29 long).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-22"
+   },
+   "results": [
+    {
+     "metric": "adults",
+     "value": 1226,
+     "scope": "TotalSegmentator CT v2.0.1"
+    },
+    {
+     "metric": "whole pelvis",
+     "value": 409,
+     "scope": "adults"
+    },
+    {
+     "metric": "whole skull",
+     "value": 110,
+     "scope": "adults"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#12.3"
+  },
+  {
+   "id": "v7-M2",
+   "name": "Atlas placed by bones",
+   "track": "body-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Layered atlas placed into pelvis CTs by their bone labels (old label T0b); became the registration tool and bone-registered upper-reference baseline.",
+   "outcome": "409 people, none failed; picked fascia is noisy (neighbouring lines differ by 3.7 mm) and normal offsets fold 18-19% of triangles, which motivated image/label supervision instead of picked boundaries.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-22"
+   },
+   "results": [
+    {
+     "metric": "bone distance hip / sacrum / femur",
+     "value": "4.7 / 2.8 / 3.0 mm",
+     "scope": "409 people, median"
+    },
+    {
+     "metric": "skin, random held-out vertices",
+     "value": "1.5 mm",
+     "scope": "409 people, median"
+    },
+    {
+     "metric": "fascia, random held-out vertices",
+     "value": "4.6 mm",
+     "scope": "409 people, median"
+    },
+    {
+     "metric": "fascia, held-out height band",
+     "value": "8.2 mm",
+     "scope": "409 people, median"
+    },
+    {
+     "metric": "triangles folded skin / fascia",
+     "value": "18% / 19%",
+     "scope": "409 people"
+    },
+    {
+     "metric": "skin vertices with usable line",
+     "value": "74%",
+     "scope": "409 people, median"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "v7-M1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#9"
+  },
+  {
+   "id": "M9",
+   "name": "Tissue label volumes",
+   "track": "body-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Labels v1 (TotalSegmentator structures plus brightness classes) for all CTs (W1) and licensed tissue_4_types labels for the 409 whole pelvises (W2).",
+   "outcome": "W1: 1,226 scans, none failed. W2: 409 pelvises, none failed; shares subcutaneous fat 42%, muscle 35%, torso fat 18%, intermuscular fat 6%.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "scans labelled (v1)",
+     "value": 1226,
+     "scope": "adults"
+    },
+    {
+     "metric": "pelvises labelled (tissue v1)",
+     "value": 409,
+     "scope": "adults"
+    },
+    {
+     "metric": "time per scan, tissue v1",
+     "value": "18 s",
+     "scope": "A10G"
+    }
+   ],
+   "cost": {
+    "where": "CPU jobs + A10G",
+    "hours": null,
+    "units": null,
+    "usd": 2.35
+   },
+   "depends_on": [
+    "M7"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#12"
+  },
+  {
+   "id": "B0",
+   "name": "Joints and segment frames",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Joints and segment frames from bone labels, checked by eye.",
+   "outcome": "Run on all scans after B2; 13 thin slab scans get none.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "hip sphere radius mm",
+     "value": 23.8,
+     "scope": "median, all scans"
+    },
+    {
+     "metric": "scans without frames",
+     "value": 13,
+     "scope": "thin slab scans"
+    }
+   ],
+   "cost": {
+    "where": "local CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "B2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_frames.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.16"
+  },
+  {
+   "id": "B1",
+   "name": "Body compartment maps",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "body_compartments.py: 49 hand-grouped compartments; gas joins its lung, airway or gut; unnamed muscle is set-valued muscle_any.",
+   "outcome": "10 scans checked by eye, every compartment in place; later replaced for training by a cut of the label tree. Gaps: calf, forearm and front upper arm muscles unlabelled; limbs scarce.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "compartments",
+     "value": 49,
+     "scope": "later 51 with teachers"
+    },
+    {
+     "metric": "scans with hand bones > 5 ml",
+     "value": 47,
+     "scope": "1,226 scans"
+    },
+    {
+     "metric": "scans with foot bones",
+     "value": 6,
+     "scope": "1,226 scans"
+    }
+   ],
+   "cost": {
+    "where": "local CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "B2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_compartments.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.16"
+  },
+  {
+   "id": "E1",
+   "name": "Trunk teacher card and resolution",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "abdominal_muscles on 15 scans: A100 vs L4, CT's own 1.5 mm vs 3 mm pre-shrink.",
+   "outcome": "Native 1.5 mm better; same cost per scan on A100 and L4.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "muscles better at 1.5 mm",
+     "value": "21 of 22",
+     "scope": "15 scans"
+    },
+    {
+     "metric": "median gain points",
+     "value": 1.5,
+     "scope": "15 scans"
+    },
+    {
+     "metric": "A100 s/scan",
+     "value": 24,
+     "scope": "4 at once"
+    },
+    {
+     "metric": "L4 s/scan",
+     "value": 55,
+     "scope": "2 at once"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100/L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "E7",
+   "name": "Base task resolution test",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "tissue_types and thigh_shoulder_muscles at 3 mm vs native on 16 scans, judged by CT brightness.",
+   "outcome": "Native clearly better; all TotalSegmentator tasks rerun at native resolution (B2 v2).",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "skeletal muscle in muscle window",
+     "value": "90.3 -> 94.7 %",
+     "scope": "16 scans"
+    },
+    {
+     "metric": "subcutaneous fat in fat window",
+     "value": "91.2 -> 95.2 %",
+     "scope": "16 scans"
+    },
+    {
+     "metric": "torso fat",
+     "value": "88.5 -> 94.5 %",
+     "scope": "16 scans"
+    },
+    {
+     "metric": "thigh_shoulder muscles better",
+     "value": "17 of 18",
+     "scope": "16 scans"
+    },
+    {
+     "metric": "seconds per scan",
+     "value": 26,
+     "scope": "T4, 4 at once"
+    }
+   ],
+   "cost": {
+    "where": "T4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "M1",
+   "name": "MuscleMap smoke on thighs",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "MuscleMap v1.4 on about 20 thigh/leg scans, gated by share inside TotalSegmentator groups, Visible Human Dice and slice jumps.",
+   "outcome": "Passed: sides correct, no slice gaps; weak on biceps femoris short head, gluteus minimus/medius border and small deep muscles.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "sides correct",
+     "value": "100 %",
+     "scope": "20 scans"
+    },
+    {
+     "metric": "thigh strands inside group",
+     "value": "80-99 %",
+     "scope": "20 scans"
+    },
+    {
+     "metric": "inside muscle",
+     "value": "94-99 %",
+     "scope": "20 scans"
+    },
+    {
+     "metric": "biceps femoris short head in group",
+     "value": "55 %",
+     "scope": "20 scans"
+    },
+    {
+     "metric": "quadratus lumborum inside muscle",
+     "value": "18 %",
+     "scope": "20 scans"
+    },
+    {
+     "metric": "obturator internus inside muscle",
+     "value": "37 %",
+     "scope": "20 scans"
+    }
+   ],
+   "cost": {
+    "where": "small GPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "docs/individual-muscle-sources.md"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "B2-v2",
+   "name": "Native-resolution relabel and teachers",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "All TotalSegmentator tasks rerun on each CT's own grid, plus abdominal_muscles on 312 trunk scans and breasts on 928 chest scans, merged by teacher_merge.py into labels_v2t.",
+   "outcome": "1,226 scans, 0 failed; teacher muscles never take fat; scans without a teacher keep the coarse label and list their teachers in notes.json.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-30"
+   },
+   "results": [
+    {
+     "metric": "teacher mask kept, quadratus lumborum",
+     "value": 0.94,
+     "scope": "median, 244 scans"
+    },
+    {
+     "metric": "teacher mask kept, psoas major",
+     "value": 0.98,
+     "scope": "median"
+    },
+    {
+     "metric": "teacher mask kept, erector spinae",
+     "value": 0.98,
+     "scope": "median"
+    },
+    {
+     "metric": "teacher mask kept, latissimus",
+     "value": 0.72,
+     "scope": "median"
+    },
+    {
+     "metric": "teacher mask kept, breast",
+     "value": 0.98,
+     "scope": "median"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100 + HF a100-large",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "E1",
+    "E7"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "labels_v2t/",
+    "teacher_merge.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "E2",
+   "name": "MuscleMap crop settings",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Slice crop + 50 % overlap vs full scan + 75 % on 5 scans, then the 200-scan run.",
+   "outcome": "Crop + 50 % chosen; 200 of 200 scans done.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-30"
+   },
+   "results": [
+    {
+     "metric": "median Dice vs full run",
+     "value": "0.984-0.994",
+     "scope": "5 scans"
+    },
+    {
+     "metric": "scans",
+     "value": 200,
+     "scope": "0 failed"
+    },
+    {
+     "metric": "seconds per scan",
+     "value": "49-60",
+     "scope": "median, T4"
+    }
+   ],
+   "cost": {
+    "where": "HF t4-small",
+    "hours": null,
+    "units": null,
+    "usd": 1.6
+   },
+   "depends_on": [
+    "M1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "musclemap_e2_200/part0-3"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "H0",
+   "name": "Label tree from ontology",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "label_tree.py, label_stats.py, jobs/label_hu_job.py: SNOMED to UBERON links, tissue type first, Wu-Palmer distance, data only repairs.",
+   "outcome": "Redone on labels_v2t 2026-11-30 after fixing seed-dependent depths and region classes (full uberon.obo, complete linkage); then rebuilt on labels_v3 as D3. Brightness alone cannot set material.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-30"
+   },
+   "results": [
+    {
+     "metric": "labels placed",
+     "value": 193,
+     "scope": "labels_v2t"
+    },
+    {
+     "metric": "left/right pairs siblings",
+     "value": "55 of 55",
+     "scope": "labels_v2t"
+    },
+    {
+     "metric": "labels alone at root",
+     "value": 4,
+     "scope": "labels_v2t"
+    },
+    {
+     "metric": "brightness job minutes",
+     "value": 10,
+     "scope": "HF CPU"
+    }
+   ],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "B2-v2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "label_tree.py",
+    "label_stats.py",
+    "jobs/label_hu_job.py",
+    "label_tree_v2t/",
+    "label_hu_v2t/"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "E3",
+   "name": "Automatic muscle label filter",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Flags MuscleMap labels by wrong side, outside muscle brightness, volume off its spread, or broken pieces; refined through v1-v7 (CT judge, edge band, per-scan brightness).",
+   "outcome": "v7 on 906 scans: flagged labels count as unknown; 29,379 clean labels to train on.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-12-01"
+   },
+   "results": [
+    {
+     "metric": "labels flagged",
+     "value": 626,
+     "scope": "30,005 labels, 906 scans"
+    },
+    {
+     "metric": "share flagged",
+     "value": "2.1 %",
+     "scope": "v7"
+    },
+    {
+     "metric": "clean labels",
+     "value": 29379,
+     "scope": "v7"
+    },
+    {
+     "metric": "edge band slices",
+     "value": 3,
+     "scope": "measured on 1,226 scans"
+    }
+   ],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "label_filter.py",
+    "edge_band.py",
+    "jobs/e3_job.py",
+    "e3_v1..v7",
+    "commit e69ffb0"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "M2",
+   "name": "MuscleMap on all leg scans",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "MuscleMap (crop + 50 % overlap) on every scan with lumbar, pelvis or leg slices, merged into the base labels in D1.",
+   "outcome": "All 906 scans done (smoke + 200 + 686 on Colab), 0 failed; merged as labels_v3.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-12-01"
+   },
+   "results": [
+    {
+     "metric": "scans",
+     "value": 906,
+     "scope": "0 failed"
+    },
+    {
+     "metric": "seconds per scan",
+     "value": 21,
+     "scope": "median, L4"
+    },
+    {
+     "metric": "cost per scan USD",
+     "value": 0.008,
+     "scope": "HF t4-small"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4 + HF t4-small",
+    "hours": 4.5,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M1",
+    "E2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "musclemap_e2_200/",
+    "musclemap_rest/",
+    "musclemap_rest_cases.json"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "D1",
+   "name": "Merge MuscleMap into labels",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "musclemap_merge.py: labels_v3 (uint16) with MuscleMap split inside measured parent groups; E3-flagged labels unknown.",
+   "outcome": "v2 fixed wrong groups and per-side parents; rerun with the connected streak rule (D2) is the current version.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-02"
+   },
+   "results": [
+    {
+     "metric": "scans",
+     "value": 1226,
+     "scope": "0 failed"
+    },
+    {
+     "metric": "scans with MuscleMap merged",
+     "value": 906,
+     "scope": "labels_v3"
+    },
+    {
+     "metric": "names",
+     "value": 263,
+     "scope": "76 new, ids 256-331"
+    },
+    {
+     "metric": "run minutes",
+     "value": 27.5,
+     "scope": "HF CPU, rerun"
+    }
+   ],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M2",
+    "E3",
+    "B2-v2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "musclemap_merge.py",
+    "jobs/d123_job.py",
+    "labels_v3/",
+    "commit 205ab53"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "D2",
+   "name": "Metal streaks to unknown",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Metal from the pooled scanner-ceiling peak; streaks = out-of-range voxels joined in-plane to the metal, marked unknown; bone labels kept.",
+   "outcome": "First head rule found nothing (resampled CT); v2 rule measured and applied in the D1 rerun. Faint streak bands are a known limit.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-02"
+   },
+   "results": [
+    {
+     "metric": "valley / ceiling HU",
+     "value": "2,730 / 3,070",
+     "scope": "all scans pooled"
+    },
+    {
+     "metric": "unknown from metal ml",
+     "value": 2.0,
+     "scope": "median per affected scan"
+    },
+    {
+     "metric": "max unknown from metal ml",
+     "value": 163,
+     "scope": "was 11.2 L"
+    }
+   ],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "bone_labels.py",
+    "jobs/d123_job.py",
+    "commit 205ab53"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "D3",
+   "name": "Label tree on labels v3",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "label_tree.py on labels_v3 plus the 151 heads' names; group labels made internal nodes over measured members with a '<group>:other' leaf.",
+   "outcome": "Rebuilt on the rerun labels; group-as-sibling fault fixed.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-02"
+   },
+   "results": [
+    {
+     "metric": "labels",
+     "value": 279,
+     "scope": "all placed"
+    },
+    {
+     "metric": "left/right pairs siblings",
+     "value": "93 of 93",
+     "scope": "tree"
+    },
+    {
+     "metric": "groups",
+     "value": 10,
+     "scope": "tree"
+    }
+   ],
+   "cost": {
+    "where": "local",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "D1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "label_tree_v3/label_tree_groups.json",
+    "label_tree_v3/label_stats.json"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "D4",
+   "name": "Body training cache",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "body_cache.py: 2 mm grid, 16 mm tokens, tree-node / leaf-set targets with partial-label sets, shell features, nearest bone segment and frame coordinates, skeleton tokens.",
+   "outcome": "body_cache_v1 done; 13 thin slab scans have no bone segment.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-02"
+   },
+   "results": [
+    {
+     "metric": "scans",
+     "value": 1226,
+     "scope": "0 failed"
+    },
+    {
+     "metric": "targets / leaves",
+     "value": "414 / 270",
+     "scope": "cache"
+    },
+    {
+     "metric": "split train/val/test",
+     "value": "1,080 / 57 / 89",
+     "scope": "TotalSegmentator splits"
+    },
+    {
+     "metric": "tokens",
+     "value": "8.34 M",
+     "scope": "all scans"
+    },
+    {
+     "metric": "tokens per scan",
+     "value": 6070,
+     "scope": "median (max 26,800)"
+    },
+    {
+     "metric": "run minutes",
+     "value": 17.9,
+     "scope": "HF CPU"
+    }
+   ],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "D3",
+    "B0"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_cache.py",
+    "jobs/body_cache_job.py",
+    "body_cache_v1/",
+    "commit acf793f"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "M3",
+   "name": "Tree rebuild with new muscles",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Label tree rebuilt by H0's code so the new MuscleMap names link to UBERON.",
+   "outcome": "Done as D3 (279 labels).",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-12-02"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "label_tree_v3/label_tree_groups.json"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "D5",
+   "name": "Body held-out set",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Fixed held-out list: 60 body scans (20 per region: trunk, pelvis-legs, whole), the release test heads and the elf shell; dropped from every body job.",
+   "outcome": "Done 2026-12-03.",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": "2026-12-03"
+   },
+   "results": [
+    {
+     "metric": "held-out body scans",
+     "value": 60,
+     "scope": "20 per region"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "D4"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "d5_heldout.py",
+    "research/interior_model/data/heldout_body_v1.json"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "T0",
+   "name": "Generator end-to-end trial",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "First run of body_flow.py (38.5M, d 512 x 12): shell- and skeleton-conditioned flow transformer with diffusion forcing over windows of 16 mm tokens.",
+   "outcome": "Ran end to end; used as the timing reference for T3.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "s/step",
+     "value": 0.35,
+     "scope": "L4, batch 2"
+    },
+    {
+     "metric": "peak GB",
+     "value": 4.5,
+     "scope": "L4, batch 2"
+    }
+   ],
+   "cost": {
+    "where": "L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "body_flow.py"
+   ],
+   "source": "docs/plan-generator-scaling.md#What exists"
+  },
+  {
+   "id": "M10",
+   "name": "Surface-to-labels classifier, pelvis",
+   "track": "body-generator",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "3D U-Net classifier from surface to 17 tissue classes on the pelvis, 3 mm grid (A2, W3).",
+   "outcome": "Passed: beats nearest body and training mean on almost every structure; bones sharp. Output is the most likely anatomy, no individual detail.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "hip bone Dice L/R",
+     "value": "0.59 / 0.61",
+     "scope": "42 test people, median"
+    },
+    {
+     "metric": "femur Dice L/R",
+     "value": "0.71 / 0.69",
+     "scope": "42 test people, median"
+    },
+    {
+     "metric": "fat Dice",
+     "value": 0.73,
+     "scope": "42 test people, median"
+    },
+    {
+     "metric": "bone surface distance",
+     "value": "5.8 mm",
+     "scope": "42 test people, median (nearest body 6.2)"
+    },
+    {
+     "metric": "femoral-head centre L/R",
+     "value": "11.9 / 10.9 mm",
+     "scope": "42 test people, median"
+    }
+   ],
+   "cost": {
+    "where": "A100",
+    "hours": 0.55,
+    "units": null,
+    "usd": 1.4
+   },
+   "depends_on": [
+    "M9"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.6"
+  },
+  {
+   "id": "M12",
+   "name": "Classifier on licensed tissue labels",
+   "track": "body-generator",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "The pelvis classifier repeated on licensed fat and muscle labels with the true window (W4).",
+   "outcome": "Beats nearest body in 29-35 of 42 and the atlas in 35-37; cleaner labels improved bones too. Decision: licensed tissue labels are the default target.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "subcutaneous fat Dice",
+     "value": 0.84,
+     "scope": "42 test people (nearest 0.69, atlas 0.72)"
+    },
+    {
+     "metric": "fascia depth error",
+     "value": "4.9 mm",
+     "scope": "42 test people (nearest 6.7, atlas 8.4)"
+    },
+    {
+     "metric": "bone surface",
+     "value": "5.4 mm",
+     "scope": "42 test people"
+    },
+    {
+     "metric": "hip bone Dice",
+     "value": 0.64,
+     "scope": "42 test people"
+    }
+   ],
+   "cost": {
+    "where": "A100",
+    "hours": 0.68,
+    "units": null,
+    "usd": 1.7
+   },
+   "depends_on": [
+    "M9",
+    "M10"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.9"
+  },
+  {
+   "id": "M14",
+   "name": "Surface atlas baseline and window",
+   "track": "body-generator",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Surface-fitted atlas baseline and the pelvis window predicted from the outline alone (three-run benchmark).",
+   "outcome": "Body position along the length is now the main error; every method loses accuracy, the model still wins on structure (30-35 of 42); nearest body remains the bar.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "window error bottom / top, median",
+     "value": "8 / 24 mm",
+     "scope": "42 test people"
+    },
+    {
+     "metric": "window error bottom / top, 90th pct",
+     "value": "16 / 75 mm",
+     "scope": "42 test people"
+    },
+    {
+     "metric": "bone surface model / nearest / atlas",
+     "value": "8.2 / 8.1 / 9.1 mm",
+     "scope": "42 test people"
+    }
+   ],
+   "cost": {
+    "where": "A100",
+    "hours": 0.52,
+    "units": null,
+    "usd": 1.3
+   },
+   "depends_on": [
+    "M10"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.9"
+  },
+  {
+   "id": "G0",
+   "name": "Scaling test code",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "2x2x2 code grouping and per-channel normalisation in body_flow.Scan, held-out loss and sampled-window scoring in a T3 job, resume as T2, local CPU test with tiny models.",
+   "outcome": "Status inferred: G1 and G2 ran on this code.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-05"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": 0,
+    "usd": null
+   },
+   "depends_on": [
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_flow.py"
+   ],
+   "source": "docs/plan-generator-scaling.md#Steps"
+  },
+  {
+   "id": "G1",
+   "name": "Encode codes and fragility gate",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "Encoded all 1,226 scans with T2 and checked how much decoded Dice drops when noise is added to the codes.",
+   "outcome": "Gate passed: small code errors cost little (0.1 noise costs about 0.01 Dice), so the autoencoder needs no fix first; gas and C1/C4/C6 break first at 0.2-0.4.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-05"
+   },
+   "results": [
+    {
+     "metric": "mean / median Dice, no noise",
+     "value": "0.932 / 0.968",
+     "scope": "12 val scans"
+    },
+    {
+     "metric": "mean / median Dice, noise 0.1",
+     "value": "0.922 / 0.960",
+     "scope": "12 val scans"
+    },
+    {
+     "metric": "mean / median Dice, noise 0.2",
+     "value": "0.896 / 0.938",
+     "scope": "12 val scans"
+    },
+    {
+     "metric": "mean / median Dice, noise 0.4",
+     "value": "0.772 / 0.820",
+     "scope": "12 val scans"
+    }
+   ],
+   "cost": {
+    "where": "Colab T4",
+    "hours": 1.9,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G0",
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "codes_t2/"
+   ],
+   "source": "docs/plan-generator-scaling.md#G1 and G2 results"
+  },
+  {
+   "id": "G2",
+   "name": "Generator smoke runs",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "done",
+   "horizon": null,
+   "summary": "Short smoke runs of each size and side arm to measure step time, memory and loss, and re-cost G3.",
+   "outcome": "Ran on a Colab T4 (no larger card available); three bugs fixed (padding mask memory, int64 label cast, full final evaluation). 300M did not fit (needs a 24 GB+ card). G3 re-costed at 50-150 A100 units instead of ~35.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": "2026-12-05"
+   },
+   "results": [
+    {
+     "metric": "30M s/step",
+     "value": 7.5,
+     "scope": "T4, recompute on"
+    },
+    {
+     "metric": "30M held-out loss",
+     "value": "2.02 -> 1.48",
+     "scope": "300 steps"
+    },
+    {
+     "metric": "300M peak GPU GB",
+     "value": 10.8,
+     "scope": "T4, then out of memory"
+    },
+    {
+     "metric": "autoencoder ceiling Dice",
+     "value": 0.953,
+     "scope": "sampled windows"
+    }
+   ],
+   "cost": {
+    "where": "Colab T4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/plan-generator-scaling.md#G1 and G2 results"
+  },
+  {
+   "id": "M11",
+   "name": "Head census and MRI check",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Census of head data (H1) and checks whether T1 MRI can give tissue labels that agree with CT (H3 brightness rules, H3b GRACE, W6).",
+   "outcome": "Brightness rules and GRACE both disagree with CT (fat, eyes); decision D3: MRI heads out of training for now, head is CT-first.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "fat overlap, brightness rules",
+     "value": "0.06-0.26",
+     "scope": "4 people"
+    },
+    {
+     "metric": "GRACE lean Dice",
+     "value": 0.83,
+     "scope": "42 HaN-Seg pairs, median"
+    },
+    {
+     "metric": "GRACE fat Dice",
+     "value": 0.5,
+     "scope": "42 HaN-Seg pairs, median"
+    },
+    {
+     "metric": "GRACE eyes vs expert",
+     "value": 0.07,
+     "scope": "42 HaN-Seg pairs"
+    }
+   ],
+   "cost": {
+    "where": "L4",
+    "hours": 0.78,
+    "units": null,
+    "usd": 0.65
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9b.6"
+  },
+  {
+   "id": "flow-prep",
+   "name": "Flow data preparation",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Per-person tokens, codes, shell features, loss weights and mirrored heads; code normalisation, shell token list, facts and plausibility table.",
+   "outcome": "Stored once as m16_full/prep_v2_TF8, shared with the baseline; the missing items were needed for F1, which ran. Status inferred.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "labelled heads in use",
+     "value": 103,
+     "scope": "61 TotalSegmentator + 42 HaN-Seg"
+    },
+    {
+     "metric": "body tokens cut by the surface",
+     "value": "22-29%",
+     "scope": "prepared people"
+    }
+   ],
+   "cost": {
+    "where": "CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M15"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "m16_full/prep_v2_TF8"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#6"
+  },
+  {
+   "id": "head-test1",
+   "name": "Learned MRI-to-tissue model",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "MRI-to-tissue network trained on 42 HaN-Seg MRI-CT pairs (5 folds), v2 with eye/thin-fat crops and class weights (the learned mapping H3 asked for).",
+   "outcome": "MRI aligns with CT for every priority part; model trained on all 42 saved for IXI.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "eyes Dice",
+     "value": 0.79,
+     "scope": "42 pairs, 5 folds (expert 0.77)"
+    },
+    {
+     "metric": "jaw bone Dice",
+     "value": 0.81,
+     "scope": "42 pairs"
+    },
+    {
+     "metric": "lean Dice",
+     "value": 0.83,
+     "scope": "42 pairs"
+    },
+    {
+     "metric": "fat under skin Dice",
+     "value": 0.68,
+     "scope": "42 pairs"
+    },
+    {
+     "metric": "thin fat Dice",
+     "value": 0.16,
+     "scope": "42 pairs"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M11"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "hanseg-ct-mr/mri_tissue_v2/segresnet_all.pt"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.4"
+  },
+  {
+   "id": "field-test",
+   "name": "Continuous tissue field test",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Raw CT brightness interpolated to 1 mm with surfaces at the HU level, against current labels, by dense surface sampling.",
+   "outcome": "Worst 10% improves 2-4 times; 1 mm is enough; jaw from the field is smooth.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "fat|lean median / 90th, field 1 mm",
+     "value": "0.32-0.35 / 0.57-0.61 mm",
+     "scope": "3 heads"
+    },
+    {
+     "metric": "fat|lean median / 90th, current labels",
+     "value": "0.47-0.50 / 1.44-2.32 mm",
+     "scope": "3 heads"
+    },
+    {
+     "metric": "bone median / 90th, field 1 mm",
+     "value": "0.29-0.31 / 0.50-0.53 mm",
+     "scope": "3 heads"
+    }
+   ],
+   "cost": {
+    "where": "local",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "precision-test"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "tissue_fields_test.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.5"
+  },
+  {
+   "id": "head-pddca",
+   "name": "PDDCA heads added",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "48 radiotherapy head-and-neck CTs (CC BY 3.0 mirror) with nose, lips and chin in view.",
+   "outcome": "Head frame placed for 48 of 48; kept as full-face heads.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "heads placed",
+     "value": "48 of 48",
+     "scope": "PDDCA"
+    },
+    {
+     "metric": "eye volume median",
+     "value": "18.9 ml",
+     "scope": "PDDCA"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.6"
+  },
+  {
+   "id": "head-synthrad",
+   "name": "SynthRAD heads labelled",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "SynthRAD2025 head-and-neck CTs labelled with tissue types in the head frame.",
+   "outcome": "128 of 156 labelled, but every checked scan is defaced; exact-minimum voxels set to unknown, SynthRAD kept as partial heads that never score the face.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "heads labelled",
+     "value": "128 of 156",
+     "scope": "split 102 / 13 / 13"
+    },
+    {
+     "metric": "eye volume median, SynthRAD vs HaN-Seg",
+     "value": "8.8 vs 18.6 ml",
+     "scope": "defacing evidence"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "synthrad2025/face_v1_headframe",
+    "index_synthrad.json"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.6"
+  },
+  {
+   "id": "precision-test",
+   "name": "Labelling precision test",
+   "track": "head-data",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "How much boundary accuracy hard CT tissue labels lose against the raw CT surface, and named regions against expert outlines (3 HaN-Seg heads).",
+   "outcome": "Decision: identity from labelling models, tissue boundaries from raw CT as continuous per-tissue fields; target under 0.5 mm; no edge snapping now (it made eyes worse).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "fat|lean surface, hard labels, median",
+     "value": "0.99-1.10 mm",
+     "scope": "3 heads"
+    },
+    {
+     "metric": "bone surface, hard labels, median",
+     "value": "0.89-0.98 mm",
+     "scope": "3 heads"
+    },
+    {
+     "metric": "TotalSegmentator eyes vs expert, median",
+     "value": "0.84-1.0 mm",
+     "scope": "3 heads"
+    }
+   ],
+   "cost": {
+    "where": "local",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "research/interior_model/precision_test.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.5"
+  },
+  {
+   "id": "fov-band-fix",
+   "name": "Scan-edge unknown band fix",
+   "track": "head-data",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "A one-voxel band at each scan's field-of-view edge was old-label unknown (255) but not in the unknown mask, so the continuous field read it as air.",
+   "outcome": "Fixed in field_exp.load_head (old-label 255 is unknown); N's air score is inflated and air scores must be redone after retraining.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-27"
+   },
+   "results": [
+    {
+     "metric": "fake air ml",
+     "value": 44,
+     "scope": "one test head (true air 48 ml)"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp.load_head"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.11"
+  },
+  {
+   "id": "MARROW-S0.1",
+   "name": "First full head model",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "First full interior model (F1): conv autoencoder with group norm plus flow transformer at 8 mm over 64 named structures from 103 named-label heads (TotalSegmentator 61 + HaN-Seg 42).",
+   "outcome": "Coherent named structures but blocky; robust to hair on the elf; the elf the user liked. Its structure-without-detail motivated the coarse-then-fine cascade.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "training steps",
+     "value": 40000,
+     "scope": "one run"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "totalsegmentator-ct-v201 m16_full/flow_v3"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S1.0-t16-k25",
+   "name": "Coarse head stage, no hair",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Coarse stage (G1): VAE-S1.0-t16 plus flow transformer, 25k steps, no hair augmentation.",
+   "outcome": "Solid compartments on 15 test heads; teeth and other bone weakest.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.96,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.84,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.78,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.78,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.53,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice other bone",
+     "value": 0.16,
+     "scope": "15 test heads"
+    }
+   ],
+   "cost": {
+    "where": "Colab T4",
+    "hours": 2.9,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.0-t16"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/N_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S1.0-t8-k25",
+   "name": "Coarse head stage 8 mm",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Coarse stage at 8 mm, no hair augmentation, 25k steps.",
+   "outcome": "A tie with t16-k25: the better VAE does not carry through; the generator is the limit.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.96,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.84,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.78,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.78,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.52,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice other bone",
+     "value": 0.15,
+     "scope": "15 test heads"
+    }
+   ],
+   "cost": {
+    "where": "HF L40S",
+    "hours": 2.2,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.0-t8"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t8/N_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S1.0-t8h-k25",
+   "name": "Coarse head 8 mm with hair",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Coarse stage at 8 mm with hair and cloth augmentation, 25k steps.",
+   "outcome": "Slightly below the 16 mm hair model; tongue missing on 2 heads.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.95,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.81,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.77,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.76,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.69,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.5,
+     "scope": "test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.0-t8"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t8/NH_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S1.1-t16h-k25",
+   "name": "Coarse head S1.1, 25k",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Coarse stage with hair/cloth augmentation on the S1.1 data, 684 training items, 25k steps.",
+   "outcome": "Median Dice on 20 test heads close to MARROW-1.0; superseded by the 50k run.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.95,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.85,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.83,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.77,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.75,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.5,
+     "scope": "20 test heads, median"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.1-t16"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_1_t16/NH_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-VAE-S1.0-t16",
+   "name": "Coarse compartment autoencoder 16 mm",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Patch-transformer VAE at 16 mm on the 14 S1 compartments from 103 named-label heads, 12k steps.",
+   "outcome": "Gate passed; weak on tongue and other bone; teeth 1.56x and airway 1.49x by volume.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.99,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.9,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.89,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.89,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice fat layer",
+     "value": 0.7,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.37,
+     "scope": "gate"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/ae_soft"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-VAE-S1.0-t8",
+   "name": "Coarse compartment autoencoder 8 mm",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Patch-transformer VAE at 8 mm on the 14 S1 compartments, 12k steps.",
+   "outcome": "Gate better than 16 mm everywhere.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.99,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.93,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.92,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.91,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.81,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.62,
+     "scope": "gate"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t8/ae_soft"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "head-G1",
+   "name": "First coarse test, no hair",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "First Stage 1 test: compartments without hair augmentation, transformer VAE, 25-30k steps, band fix, gate with volume check.",
+   "outcome": "Ran as MARROW-S1.0-t16-k25 (and t8-k25).",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "cascade",
+    "fov-band-fix"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/N_s0"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.12"
+  },
+  {
+   "id": "F0",
+   "name": "One-shot baseline version 2",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "One-shot transformer predicting a correction on the nearest person's tokens, no rare-class boost, Dice term, mirrored heads; the baseline flow must beat.",
+   "outcome": "After the decoding fix: pelvis 0.528, face 0.365 median Dice.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "median Dice, pelvis",
+     "value": 0.528,
+     "scope": "55 test people"
+    },
+    {
+     "metric": "median Dice, face",
+     "value": 0.365,
+     "scope": "55 test people"
+    }
+   ],
+   "cost": {
+    "where": "A10G-small",
+    "hours": null,
+    "units": "20,000 steps",
+    "usd": 2
+   },
+   "depends_on": [
+    "M16"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "research/interior_model/transformer_v2.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#11.1"
+  },
+  {
+   "id": "F1",
+   "name": "Flow matching first run",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Flow matching on the same tokens with shell and fact tokens in the sequence, plain velocity loss, same size and steps as F0; pelvis and face together.",
+   "outcome": "Beats one-shot and nearest person on pelvis (one draw) and on the face with majority of 3; single draw is the rigging output (majority breaks pieces). A 6x larger model gained one Dice point in smoke.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "median Dice pelvis, one draw / majority 3",
+     "value": "0.583 / 0.636",
+     "scope": "55 test people"
+    },
+    {
+     "metric": "median Dice face, one draw / majority 3",
+     "value": "0.339 / 0.393",
+     "scope": "55 test people"
+    },
+    {
+     "metric": "pelvis structures in range volume / pieces / centre",
+     "value": "99% / 96% / 96%",
+     "scope": "one draw"
+    },
+    {
+     "metric": "face structures in range volume / pieces / centre",
+     "value": "80% / 77% / 81%",
+     "scope": "one draw"
+    },
+    {
+     "metric": "parameters",
+     "value": "14.6 M",
+     "scope": "20,000 steps"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": "20,000 steps",
+    "usd": null
+   },
+   "depends_on": [
+    "F0",
+    "flow-prep"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.1"
+  },
+  {
+   "id": "M15",
+   "name": "Part-relative token grids",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Label autoencoders on part-relative token grids (face, pelvis) at several token sizes (W11).",
+   "outcome": "8 mm tokens for the face now, 4 mm kept for a later detail pass (eye lens survives only at 4 mm); pelvis 12 mm.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "median Dice, face 4 mm",
+     "value": 0.86,
+     "scope": "15 test faces"
+    },
+    {
+     "metric": "median Dice, face 8 mm",
+     "value": 0.75,
+     "scope": "15 test faces"
+    },
+    {
+     "metric": "thin structures, face 8 mm",
+     "value": 0.6,
+     "scope": "15 test faces"
+    },
+    {
+     "metric": "median Dice, pelvis 12 mm",
+     "value": 0.97,
+     "scope": "42 test pelvises"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M13"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#2"
+  },
+  {
+   "id": "decode-empty-fix",
+   "name": "Empty-token decoding fix",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Tokens with no body were decoded as zeros, making the frozen decoder paint parotid, eye and brainstem near the body edge.",
+   "outcome": "Fixed with shell-only volume codes; cause of the apparent left/right gap and speckle; earlier scores superseded.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "right parotid volume ratio before fix",
+     "value": 10.5,
+     "scope": "one test head, true codes"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.1"
+  },
+  {
+   "id": "elf-first",
+   "name": "First generated character (elf)",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Pelvis and head interiors generated for the elf character from its mesh.",
+   "outcome": "Pelvis plausible; head failed first from input preparation (hair sized as skull, midline off), corrected head plausible but skull too large and brain too small because hair counts as head; no eye lenses.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "pelvis overlap with a real person",
+     "value": 0.74,
+     "scope": "elf"
+    },
+    {
+     "metric": "eye volume, corrected",
+     "value": "4-8 ml",
+     "scope": "elf"
+    },
+    {
+     "metric": "skull volume, corrected",
+     "value": "1,025-1,118 ml",
+     "scope": "elf"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.2"
+  },
+  {
+   "id": "P4",
+   "name": "Hair and cloth covers",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Synthetic hair- and cloth-like covers on real shells, flagged per token, with 'outside' as the target under the cover.",
+   "outcome": "Status inferred: the v3 run trains and scores covered heads and pelvises; covered faces well above nearest person.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "face covered by hair, one draw / majority 3",
+     "value": "0.285 / 0.323",
+     "scope": "v3 test, nearest 0.111"
+    },
+    {
+     "metric": "pelvis covered, one draw / majority 3",
+     "value": "0.444 / 0.471",
+     "scope": "v3 test, nearest 0.438"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#13"
+  },
+  {
+   "id": "code-noise",
+   "name": "Code noise tolerance",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Decoder Dice after adding Gaussian noise to true codes, as a share of channel spread (3 people, laptop); later repeated for all three autoencoders.",
+   "outcome": "Decoder tolerates ~10% of the spread with almost no loss; code noise is not the issue.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "pelvis Dice at 0 / 10% noise",
+     "value": "0.85 / 0.84",
+     "scope": "1 person"
+    },
+    {
+     "metric": "face Dice at 0 / 10% / 100% noise",
+     "value": "0.79 / 0.79 / 0.63",
+     "scope": "1 person"
+    }
+   ],
+   "cost": {
+    "where": "laptop",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "code_fragility.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#6"
+  },
+  {
+   "id": "decode-tile-fix",
+   "name": "Decode tile size fix",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "GroupNorm autoencoders trained on 64-voxel crops were decoded in 24-token tiles, collapsing face scores.",
+   "outcome": "Decode in training-crop-sized tiles (face 8 tokens, pelvis 16); lesson: score autoencoders on the same encode/decode path as sampling.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "sinus Dice, 8-token vs 24-token tiles",
+     "value": "0.90 vs 0.26-0.37",
+     "scope": "one test head, true codes"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "commit 6fa77cc",
+    "tile_check.py",
+    "transformer_smoke.dec_tile"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#13"
+  },
+  {
+   "id": "head-test2",
+   "name": "Partial heads test",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Adding CQ500-like cut heads (top 148 mm only) to full heads, scored on face priority parts.",
+   "outcome": "Cut heads fed without telling the model lowered the lower face by 0.09-0.20 and did not help the upper head; run-to-run noise about 0.04.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "priority median, half full",
+     "value": 0.628,
+     "scope": "30 test heads"
+    },
+    {
+     "metric": "priority median, plus cut half",
+     "value": 0.502,
+     "scope": "30 test heads"
+    },
+    {
+     "metric": "priority median, all full",
+     "value": 0.587,
+     "scope": "30 test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.3"
+  },
+  {
+   "id": "head-test2.5",
+   "name": "Head model continued on pelvis",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Arm B's face model plus 10,000 steps on head and pelvis together.",
+   "outcome": "No forgetting while the head stays in the mix; pelvis learned from zero.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "face, one draw / majority",
+     "value": "0.285 / 0.327",
+     "scope": "test (before 0.280 / 0.323)"
+    },
+    {
+     "metric": "pelvis",
+     "value": 0.402,
+     "scope": "test (40,000-step v3: 0.512)"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": "10,000 steps",
+    "usd": null
+   },
+   "depends_on": [
+    "v3-face-ab"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.3"
+  },
+  {
+   "id": "tissue-types",
+   "name": "Tissue types as target",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Targets become tissue types (fat, lean, bone, air, eye, organ) with names fitted afterwards from Z-Anatomy; surfaces from 50% iso-surfaces of decoded probabilities.",
+   "outcome": "Adopted as the user direction on 2026-11-25 for the next phase.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": "2026-11-25"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "v3-face-ab"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14"
+  },
+  {
+   "id": "v3-face-ab",
+   "name": "Face autoencoder A/B",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Face-only 10,000-step A/B on v3 data: v3 face AE, F1 face AE, and a new tissue-type AE.",
+   "outcome": "Keep F1's face autoencoder for named classes; tissue types level with nearest on clean heads and ahead on covered heads, eyes and lean lag.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "F1 face AE, fixed decoding, one draw / majority",
+     "value": "0.280 / 0.323",
+     "scope": "test heads (nearest 0.269)"
+    },
+    {
+     "metric": "tissue types, fixed decoding",
+     "value": "0.572 / 0.598",
+     "scope": "test heads (nearest 0.597)"
+    },
+    {
+     "metric": "tissue types on covered heads",
+     "value": "0.515 vs 0.422",
+     "scope": "test heads vs nearest"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": "10,000 steps",
+    "usd": null
+   },
+   "depends_on": [
+    "decode-tile-fix"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#13"
+  },
+  {
+   "id": "v3-run",
+   "name": "Full v3 pelvis and face run",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "40,000-step flow run on pelvis and face (L40S), re-scored after the decode tile fix.",
+   "outcome": "With fixed decoding the face is above nearest person; covered pelvis slightly worse with 16-token tiles.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "face, one draw / majority 3",
+     "value": "0.274 / 0.304",
+     "scope": "test (nearest 0.269)"
+    },
+    {
+     "metric": "pelvis, one draw / majority 3",
+     "value": "0.512 / 0.552",
+     "scope": "test (nearest 0.454)"
+    }
+   ],
+   "cost": {
+    "where": "L40S",
+    "hours": null,
+    "units": "40,000 steps",
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#13"
+  },
+  {
+   "id": "ae-gate",
+   "name": "Autoencoder reconstruction gate",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Per-tissue reconstruction gate on 4 validation heads for conv autoencoders vs the patch transformer VAE.",
+   "outcome": "Conv AE stalls at random (3 of 5 runs); the patch transformer VAE trained 3 of 3 and beat the best conv on every tissue; it is now the tokenizer.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "eye overlap",
+     "value": "0.87-0.89",
+     "scope": "transformer VAE, 4 val heads"
+    },
+    {
+     "metric": "air overlap",
+     "value": "0.79-0.82",
+     "scope": "transformer VAE"
+    },
+    {
+     "metric": "thin fat overlap",
+     "value": "0.39-0.41 (0.7 mm)",
+     "scope": "transformer VAE"
+    },
+    {
+     "metric": "bone overlap",
+     "value": "0.94 (0.3 mm vs 0.7)",
+     "scope": "transformer VAE vs conv"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "suite1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/ae_check2/tvae_s1"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.10"
+  },
+  {
+   "id": "head-D2",
+   "name": "Patch transformer VAE",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Transformer VAE tokenizer (MAGI-1 style 8 mm patches, QK-norm, KL latent, pixel-shuffle grid head) with the flow transformer generating its latents; VecSet point decoder as second head.",
+   "outcome": "Trained and adopted as the tokenizer after the autoencoder gate; the point-query head is still to come.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": "2026-11-26"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "ae-gate"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/ae_check2/tvae_s1"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.7"
+  },
+  {
+   "id": "suite1",
+   "name": "Field experiment, conv autoencoders",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "A0 old hard labels vs N continuous field vs NS shell loss (vs NSP masked SynthRAD) with conv autoencoders, one L40S, 10,000 flow steps.",
+   "outcome": "Soft conv autoencoder stalled and could not rebuild eyes or air, so N and NS scored 0; NSP ran out of memory. Lessons: gate autoencoders per tissue (ae_check.py); cap processes per card by measured peak memory (MAXPAR).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "full-size run peak memory",
+     "value": "6-9 GB",
+     "scope": "per process"
+    }
+   ],
+   "cost": {
+    "where": "L40S",
+    "hours": null,
+    "units": "10,000 steps",
+    "usd": null
+   },
+   "depends_on": [
+    "field-test"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "ae_check.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.10"
+  },
+  {
+   "id": "suite2",
+   "name": "Field experiment, transformer VAE",
+   "track": "head-model",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "A0, N, NS, NSP rerun with the transformer VAE on 14 full-face test heads, two seeds.",
+   "outcome": "N (continuous field, tissue + eye, transformer VAE) is the base: air and thin fat many times better, ~40% fewer pieces. Shell loss as built hurts badly; masked SynthRAD faces changed little.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-26"
+   },
+   "results": [
+    {
+     "metric": "air overlap, N vs A0",
+     "value": "0.69 vs 0.05",
+     "scope": "14 test heads"
+    },
+    {
+     "metric": "thin fat overlap, N vs A0",
+     "value": "0.28 vs 0.06",
+     "scope": "14 test heads"
+    },
+    {
+     "metric": "eye overlap, N vs NS",
+     "value": "0.82 vs 0.12",
+     "scope": "14 test heads"
+    },
+    {
+     "metric": "seed agreement",
+     "value": "about 0.01",
+     "scope": "two seeds"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "ae-gate"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.10"
+  },
+  {
+   "id": "MARROW-S1.0-t16h-k25",
+   "name": "Coarse head stage with hair",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Same as S1.0-t16-k25 with hair and cloth shell augmentation (2 variants per train head) (G1+H).",
+   "outcome": "0.01-0.04 below the no-hair model on clean test heads; benefit shows on shells with hair (elf). Released 2026-11-27 as MARROW-1.0-head.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": "2026-11-27"
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.95,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.81,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.76,
+     "scope": "15 test heads"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.74,
+     "scope": "15 test heads"
+    }
+   ],
+   "cost": {
+    "where": "Colab T4",
+    "hours": 2.9,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.0-t16"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/NH_s0",
+    "release/marrow-1.0-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "check-0",
+   "name": "Generator gap check",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "gen_gap.py on MARROW-S1.0-t16h-k25 (12 validation, 8 training heads): are generated codes on the decoder's code set?",
+   "outcome": "Yes; S1.1a skipped, S1.1b held. The gap is unseen heads; next: more heads, mirrored heads, regularisation.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-27"
+   },
+   "results": [
+    {
+     "metric": "skull Dice train vs val",
+     "value": "0.85 vs 0.77",
+     "scope": "8 train / 12 val heads"
+    },
+    {
+     "metric": "mandible Dice train vs val",
+     "value": "0.84 vs 0.74",
+     "scope": "8 train / 12 val heads"
+    },
+    {
+     "metric": "ceiling",
+     "value": 0.9,
+     "scope": "autoencoder"
+    },
+    {
+     "metric": "agreement of two draws",
+     "value": 0.87,
+     "scope": "vs 0.77 with truth"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.0-t16h-k25"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "gen_gap.py",
+    "field_exp/marrow_s1_0_t16/gen_gap_NH_s0"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.13"
+  },
+  {
+   "id": "head-G1+H",
+   "name": "First coarse test with hair",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "G1 with hair augmentation: extra outer shell volume on scalp, back of head and neck up to about 2.5 L, interior targets unchanged.",
+   "outcome": "Ran as MARROW-S1.0-t16h-k25, released as MARROW-1.0-head; hair augmentation made the default.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": "2026-11-27"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-G1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/NH_s0"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.12"
+  },
+  {
+   "id": "MARROW-S1.1-t16h-k50",
+   "name": "Coarse head S1.1, 50k",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Same as S1.1-t16h-k25 trained 50k steps; one seed.",
+   "outcome": "Best S1 then; ties MARROW-1.0 on the release test heads and fixes the neck-extended pose on PDDCA heads. Released 2026-11-28 as MARROW-1.1-head. Known flaw: airway truth included lung tops and outer-ear air, so it draws small airway pieces beside the ears and in the elf's hair.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-28"
+   },
+   "results": [
+    {
+     "metric": "Dice eyes",
+     "value": 0.84,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.78,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.76,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice airway",
+     "value": 0.62,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.53,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice airway",
+     "value": 0.76,
+     "scope": "5 PDDCA test heads (MARROW-1.0: 0.38)"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100",
+    "hours": 2.5,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S1.1-t16"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_1_t16/NHL_s0",
+    "release/marrow-1.1-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S1.2-t16h-ft15",
+   "name": "Coarse head, clean airway",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "S1.1-t16h-k50 fine-tuned 15k steps (lr 1e-4) on clean airway labels (game.clean_air: plain air not joined to nose, sinuses or throat becomes unknown).",
+   "outcome": "Airway and teeth improve, others equal; elf airway clean. Released 2026-11-28 as MARROW-1.2-head.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-28"
+   },
+   "results": [
+    {
+     "metric": "Dice airway",
+     "value": 0.65,
+     "scope": "20 test heads, median (S1.1-k50: 0.61)"
+    },
+    {
+     "metric": "Dice teeth",
+     "value": 0.56,
+     "scope": "20 test heads, median (S1.1-k50: 0.53)"
+    },
+    {
+     "metric": "Dice eyes",
+     "value": 0.85,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.84,
+     "scope": "20 test heads, median"
+    },
+    {
+     "metric": "elf airway volume ml",
+     "value": 103,
+     "scope": "elf (S1.1: 144)"
+    },
+    {
+     "metric": "elf airway pieces",
+     "value": 28,
+     "scope": "elf (S1.1: 196)"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4, 3 processes",
+    "hours": 3,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.1-t16h-k50"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_2_t16/NHL_s0",
+    "release/marrow-1.2-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-VAE-S1.1-t16",
+   "name": "Coarse autoencoder, retrained data",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "16 mm compartment VAE on 132 named-label heads (TotalSegmentator 61 + HaN-Seg 42 with tongue fixed + PDDCA 48) plus mirrored copies of every train head, 12k steps.",
+   "outcome": "Tongue fixed (0.93 from 0.37); chew right lags left (0.69 vs 0.88, 1.55x by volume).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-28"
+   },
+   "results": [
+    {
+     "metric": "Dice brain",
+     "value": 0.99,
+     "scope": "gate, 4 heads"
+    },
+    {
+     "metric": "Dice tongue",
+     "value": 0.93,
+     "scope": "gate, 4 heads"
+    },
+    {
+     "metric": "Dice skull",
+     "value": 0.89,
+     "scope": "gate, 4 heads"
+    },
+    {
+     "metric": "Dice mandible",
+     "value": 0.89,
+     "scope": "gate, 4 heads"
+    },
+    {
+     "metric": "Dice chew right",
+     "value": 0.69,
+     "scope": "gate, 4 heads"
+    },
+    {
+     "metric": "Dice airway",
+     "value": 0.69,
+     "scope": "gate, 4 heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_1_t16/ae_soft"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "M7",
+   "name": "Encode all scans",
+   "track": "infra",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "All 1,226 adult scans encoded once with the frozen encoder, with body mask, surface distance, body-frame numbers, landmarks and facts.",
+   "outcome": "Done in 4 parallel jobs; stored as codes_v1. Bugs found: two OOM crashes and a padding-to-16 bug.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "scans encoded",
+     "value": 1226,
+     "scope": "adults"
+    },
+    {
+     "metric": "time per job",
+     "value": "7.6-7.9 min",
+     "scope": "4 RTX PRO 6000 jobs"
+    }
+   ],
+   "cost": {
+    "where": "HF Jobs RTX PRO 6000 x4",
+    "hours": null,
+    "units": null,
+    "usd": 1.4
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "codes_v1/"
+   ],
+   "source": "docs/archive/interior-model-plan-v7.md#9.5"
+  },
+  {
+   "id": "body-trainer",
+   "name": "Body autoencoder and generator code",
+   "track": "infra",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "body_ae.py (tvae patch transformer, leaf-set loss), body_flow.py (shell, skeleton, source tokens, windows, diffusion forcing), jobs/t0_body_job.py, Colab runner.",
+   "outcome": "Written 2026-12-02; local 30-step run passed end to end; head resampled to 2 mm (detail below 2 mm lost, MARROW-1.2 stays the head detail route).",
+   "dates": {
+    "planned": "2026-12-02",
+    "finished": "2026-12-02"
+   },
+   "results": [],
+   "cost": {
+    "where": "local GTX 1650",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "body_ae.py",
+    "body_flow.py",
+    "jobs/t0_body_job.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "MARROW-1.0-head",
+   "name": "Head model release 1.0",
+   "track": "release",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Public release of MARROW-S1.0-t16h-k25 under CC BY-NC 4.0.",
+   "outcome": "Released 2026-11-27.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-27"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.0-t16h-k25"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "https://huggingface.co/gardianofthedarkness/MARROW-1.0-head",
+    "release/marrow-1.0-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-1.1-head",
+   "name": "Head model release 1.1",
+   "track": "release",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Public release of MARROW-S1.1-t16h-k50 under CC BY-NC 4.0.",
+   "outcome": "Released 2026-11-28; known airway flaw fixed in 1.2.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-28"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.1-t16h-k50"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "https://huggingface.co/gardianofthedarkness/MARROW-1.1-head",
+    "release/marrow-1.1-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-1.2-head",
+   "name": "Head model release 1.2",
+   "track": "release",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Public release of MARROW-S1.2-t16h-ft15 under CC BY-NC 4.0; its 151 heads are part of the body training data.",
+   "outcome": "Released 2026-11-28; the full-body stage starts after it.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-28"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.2-t16h-ft15"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "https://huggingface.co/gardianofthedarkness/MARROW-1.2-head",
+    "release/marrow-1.2-head/"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "M5",
+   "name": "Frozen MAISI autoencoder check",
+   "track": "research",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Frozen NV-Generate-CT MAISI autoencoder tested for holding anatomy at 16x fewer numbers (E1a).",
+   "outcome": "Holds bone and skin edges sub-voxel; voxel fat Dice is a poor measure (thigh noise). Weights research-only and clip above 1000 HU.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-22"
+   },
+   "results": [
+    {
+     "metric": "bone edge / skin edge",
+     "value": "0.24 / 0.08 mm",
+     "scope": "thigh"
+    },
+    {
+     "metric": "fat Dice",
+     "value": 0.67,
+     "scope": "thigh"
+    },
+    {
+     "metric": "bone edge / skin edge",
+     "value": "0.39 / 0.17 mm",
+     "scope": "10 pelvises, median"
+    },
+    {
+     "metric": "fat Dice",
+     "value": 0.92,
+     "scope": "10 pelvises, median"
+    },
+    {
+     "metric": "wall-thickness error",
+     "value": "0.05 mm",
+     "scope": "10 pelvises, median"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "autoencoder_v1.pt (NV-Generate-CT)"
+   ],
+   "source": "docs/archive/interior-model-plan-v6.md#12.1"
+  },
+  {
+   "id": "v7-M3",
+   "name": "Export round trip",
+   "track": "research",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "A real thigh CT crop and its skin mesh saved, reopened in a separate process and cut on random oblique planes (v6 step 1).",
+   "outcome": "Passed: mesh and volume agree to one voxel; both planted errors (mirrored mesh, voxel units) were caught.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-22"
+   },
+   "results": [
+    {
+     "metric": "mesh-to-volume agreement",
+     "value": "1.5 mm",
+     "scope": "one thigh, random oblique planes"
+    },
+    {
+     "metric": "95th percentile",
+     "value": "2.1 mm",
+     "scope": "one thigh"
+    },
+    {
+     "metric": "control, mirrored mesh",
+     "value": "18 mm",
+     "scope": "one thigh"
+    },
+    {
+     "metric": "control, voxel units",
+     "value": "54 mm",
+     "scope": "one thigh"
+    }
+   ],
+   "cost": {
+    "where": "HF Jobs A10G",
+    "hours": 2.6,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#9"
+  },
+  {
+   "id": "attn-cost",
+   "name": "Full-attention cost measurement",
+   "track": "research",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Timing and memory of one training step of an 8-layer, width-384 transformer over growing token counts on an A10G (architecture candidates 5.5).",
+   "outcome": "Full attention covers a whole body at 12 mm tokens, not at 6 mm; Mamba only needed below ~12 mm and was not timed.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "seconds per step / memory at 43,000 tokens",
+     "value": "1.4 s / 5.3 GB",
+     "scope": "A10G, batch 1"
+    },
+    {
+     "metric": "seconds per step / memory at 160,000 tokens",
+     "value": "17.8 s / 19 GB",
+     "scope": "A10G"
+    },
+    {
+     "metric": "350,000 tokens",
+     "value": "out of memory",
+     "scope": "A10G"
+    }
+   ],
+   "cost": {
+    "where": "A10G",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#5.5"
+  },
+  {
+   "id": "pinn-toy",
+   "name": "Tissue mechanics PINN toy",
+   "track": "research",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Energy-form physics-informed network for a nearly incompressible tissue ring round a bone (laptop).",
+   "outcome": "Works without a mesh, but FEM is faster and more exact for single solves; revisit at the rig stage over pose and shape.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "garment pressure mean / worst error",
+     "value": "6% / 12%",
+     "scope": "vs exact Lame solution"
+    },
+    {
+     "metric": "time per solve",
+     "value": "223 s",
+     "scope": "laptop"
+    },
+    {
+     "metric": "gravity, two sizes agree mean / worst",
+     "value": "3% / 9%",
+     "scope": "toy"
+    }
+   ],
+   "cost": {
+    "where": "laptop",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.8"
+  },
+  {
+   "id": "W9",
+   "name": "Plan and target review",
+   "track": "research",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Review of the v7 plan and the training-target proposal.",
+   "outcome": "Status inferred: the external review of 2026-11-24 (v8 section 10) was held and its points adopted.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#10"
+  },
+  {
+   "id": "cascade",
+   "name": "Coarse-then-fine cascade",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Two-stage design: Stage 1 predicts named physics compartments (game), Stage 2 refines the continuous tissue field inside them (medical, optional).",
+   "outcome": "Adopted 2026-11-27; Stage 1 built as MARROW-S1.x, Stage 2 not yet built.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": "2026-11-27"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.12"
+  },
+  {
+   "id": "two-branches",
+   "name": "Game and medical branches",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Decision to split into a game branch (coarse physics compartments, first) and a medical branch (detailed tissue, later) on the same base.",
+   "outcome": "Adopted 2026-11-27; game branch produced MARROW-1.x and the MARROW-body plan.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": "2026-11-27"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.11"
+  },
+  {
+   "id": "label-hierarchy",
+   "name": "Automatic label tree design",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Model learns the finest labels; coarser labels and game compartments are nodes/cuts of a tree derived from ontology (SNOMED/UBERON) plus data, not hand-written; larger model sized by a scaling test.",
+   "outcome": "Adopted 2026-11-29; built as H0 and D3; leaf-set targets chosen in T1.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-11-29"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.17"
+  },
+  {
+   "id": "body-skeleton-frame",
+   "name": "Skeleton-based body frame",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Each token gets its nearest bone segment id and coordinates in that segment's frame, so lying scans, arms-up scans, regional sets and standing characters share one encoding.",
+   "outcome": "Adopted; built as B0 and used per token in the D4 cache.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": "2026-12-02"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "body_frames.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.16"
+  },
+  {
+   "id": "partial-data-rule",
+   "name": "Partial datasets addable rule",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Architecture rule: outside field of view is unknown with no loss, partial label sets get set-valued targets, partial shells train in the body frame, source/region tokens and sampling weights, a before/after gate per added set.",
+   "outcome": "Adopted 2026-11-28; implemented as partial-label leaf-set targets in the D4 cache and the leaf-set loss.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": "2026-12-02"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "body_cache.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.15"
+  },
+  {
+   "id": "stage2-diffusion-forcing",
+   "name": "Diffusion forcing rule",
+   "track": "research",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Detail and region-by-region stages read upstream codes noised per token with the noise level as input, so they learn to trust Stage 1's own errors; condition noise level at use time chosen on validation.",
+   "outcome": "Adopted 2026-11-27; implemented in body_flow.py (diffusion forcing half the time) and exercised in T0. Stage 2 itself not built.",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": "2026-12-02"
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "cascade"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_flow.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.13"
+  },
+  {
+   "id": "MARROW-S0.2-t8-k10",
+   "name": "Tissue-type model N",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Tissue-type generator ('N'): VAE-S0.2-t8 plus flow transformer, 10k steps.",
+   "outcome": "Generated interior looks right on a real unseen test head; air score 0.69 is inflated by the scan-edge band bug.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice eye",
+     "value": 0.83,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice thin fat",
+     "value": 0.28,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice lean",
+     "value": 0.81,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice bone",
+     "value": 0.7,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice air (inflated)",
+     "value": 0.69,
+     "scope": "test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-VAE-S0.2-t8"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/suite2_tvae/N_s0",
+    "field_exp/suite2_tvae/N_s1"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S0.2-t8-k10-p",
+   "name": "Tissue model with masked faces",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "N plus 85 SynthRAD partial (masked-face) heads ('NSP'), trained with the original shell loss.",
+   "outcome": "Inconclusive: the shell loss confounds the comparison.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S0.2-t8-k10"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/suite2_tvae/NSP_s0",
+    "field_exp/suite2_tvae/NSP_s1"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S0.2-t8-k10-shellfix",
+   "name": "Tissue model, fixed shell loss",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "N plus a fixed shell loss ('NST'): zero on the truth, weighted by noise level.",
+   "outcome": "Parked: fewer fat pieces but eyes and bone below N.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice eye",
+     "value": 0.74,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice bone",
+     "value": 0.62,
+     "scope": "test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S0.2-t8-k10"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/suite3/NST_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-S0.2-t8-k30",
+   "name": "Tissue-type model, 30k steps",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Same tissue-type model trained 30k steps ('N 30k').",
+   "outcome": "Best tissue model; gains level off after 20k. Still less robust than F1 on the jaw and with hair, which led to the two-stage cascade.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice bone",
+     "value": 0.74,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice lean",
+     "value": 0.83,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice eye",
+     "value": 0.83,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice fat under skin",
+     "value": 0.59,
+     "scope": "test heads"
+    },
+    {
+     "metric": "Dice thin fat",
+     "value": 0.29,
+     "scope": "test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S0.2-t8-k10"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/suite3/NL_s0"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "MARROW-VAE-S0.2-t8",
+   "name": "Tissue-type transformer autoencoder",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "done",
+   "horizon": null,
+   "summary": "Gated patch-transformer VAE at 8 mm on the continuous CT field with 7 tissue types (HaN-Seg + PDDCA), 12k steps.",
+   "outcome": "Gate: eye and bone good, thin fat weak; over-calls thin fat about 5.6x by volume.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice eye",
+     "value": 0.89,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice air",
+     "value": 0.79,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice thin fat",
+     "value": 0.41,
+     "scope": "gate"
+    },
+    {
+     "metric": "Dice bone",
+     "value": 0.94,
+     "scope": "gate"
+    },
+    {
+     "metric": "thin fat over-call by volume",
+     "value": "5.6x",
+     "scope": "gate"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/ae_check2/tvae_s1"
+   ],
+   "source": "docs/model-registry.md#Models"
+  },
+  {
+   "id": "M8",
+   "name": "Density within tissue",
+   "track": "tissue",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "How much CT brightness within one tissue varies between people and what explains it.",
+   "outcome": "Within-tissue differences are small next to between-tissue ones; density is a per-tissue detail, so tissue type is the target.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "explained variance, spongy bone",
+     "value": "12%",
+     "scope": "1,226 adults"
+    },
+    {
+     "metric": "explained variance, muscle",
+     "value": "33%",
+     "scope": "1,226 adults"
+    },
+    {
+     "metric": "explained variance, subcutaneous fat",
+     "value": "53%",
+     "scope": "1,226 adults"
+    }
+   ],
+   "cost": {
+    "where": "CPU",
+    "hours": null,
+    "units": null,
+    "usd": 0.01
+   },
+   "depends_on": [
+    "M7"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.4"
+  },
+  {
+   "id": "F8a",
+   "name": "Fascia from predicted boundaries",
+   "track": "tissue",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Fat|muscle, muscle|muscle and muscle|bone surfaces read off F1 pelvis predictions and compared with truth and a population guess.",
+   "outcome": "Deep fascia carries real person information (about half the population error); septa no better than the guess; attachments better but 4 mm median.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "fat|muscle within 6 mm, model / other person",
+     "value": "0.60 / 0.33",
+     "scope": "42 test pelvises"
+    },
+    {
+     "metric": "fat|muscle median distance",
+     "value": "5.2 mm vs 9.5 mm",
+     "scope": "42 test pelvises"
+    },
+    {
+     "metric": "muscle|muscle median distance",
+     "value": "6.0 mm vs 6.0 mm",
+     "scope": "42 test pelvises"
+    },
+    {
+     "metric": "muscle|bone median distance",
+     "value": "4.2 mm vs 5.2 mm",
+     "scope": "42 test pelvises"
+    }
+   ],
+   "cost": {
+    "where": "local CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "research/interior_model/fascia_boundaries.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#12.1"
+  },
+  {
+   "id": "F8b",
+   "name": "Atlas fascia placement",
+   "track": "tissue",
+   "era": "head",
+   "status": "done",
+   "horizon": null,
+   "summary": "Distance of Z-Anatomy fascia sheets to the atlas's own muscles, skin and bone.",
+   "outcome": "Most sheets wrap muscle within a few mm, so the atlas only names patches; epicranial aponeurosis and iliopsoas fascia need their own placement; tendon attachment areas exist for hip and chewing muscles.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-25"
+   },
+   "results": [
+    {
+     "metric": "fascia lata to muscle, median / 90th",
+     "value": "3.2 / 8.2 mm",
+     "scope": "Z-Anatomy"
+    },
+    {
+     "metric": "epicranial aponeurosis to muscle, median",
+     "value": "20 mm",
+     "scope": "Z-Anatomy"
+    }
+   ],
+   "cost": {
+    "where": "local",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#12.2"
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 # Interior model: experiment code
 
-Scripts behind the results in [docs/interior-model-plan-v7.md](../../docs/interior-model-plan-v7.md) and
-[docs/interior-model-plan-v6.md](../../docs/interior-model-plan-v6.md). Each `*_job.py` is a self-contained
+Scripts behind the results in [docs/archive/interior-model-plan-v7.md](../../docs/archive/interior-model-plan-v7.md) and
+[docs/archive/interior-model-plan-v6.md](../../docs/archive/interior-model-plan-v6.md). Each `*_job.py` is a self-contained
 `uv` script run as a Hugging Face Job; `launch_*.py` starts it (token from the local vault, passed as a job secret);
 `test_*.py` is its local check on made-up data. Data and outputs live in private Hugging Face dataset repositories and
 are not in this repository.

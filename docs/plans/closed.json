@@ -1,0 +1,890 @@
+{
+ "schema": "schema.json",
+ "updated": "2026-12-05",
+ "note": "Dropped or superseded items, kept for history.",
+ "items": [
+  {
+   "id": "H1",
+   "name": "Body autoencoder test (old id)",
+   "track": "body-autoencoder",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Autoencoder test on about 100 scans with 16/32/64 channels and node-label representation.",
+   "outcome": "Renamed and run as T1.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "topology-terms",
+   "name": "Topology loss and clean-up",
+   "track": "body-autoencoder",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Skeleton Recall loss on labels that are one piece in that scan (body_skel_v1 maps); islands and pinholes handled by nnU-Net-style post-processing chosen per leaf on validation.",
+   "outcome": "Replaced by the per-structure clean-up after decoding (see ae-topology-losses, ae-cleanup).",
+   "dates": {
+    "planned": "2026-12-02",
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "stray island size voxels",
+     "value": 2,
+     "scope": "median"
+    },
+    {
+     "metric": "share of predicted volume in islands",
+     "value": "0.5 %",
+     "scope": "6 val scans"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_skel.py",
+    "body_skel_v1/",
+    "t1_eval.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.22"
+  },
+  {
+   "id": "ae-deeper-refiner",
+   "name": "Deeper 2 mm refiner",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "Cheap side arm: a deeper 2 mm refiner after the unpatchify, to test whether the decoder head limits thin structures.",
+   "outcome": "Hurt on both token sizes (16 mm all 0.843 vs 0.856; 8 mm all 0.887 vs 0.902), so dropped.",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": "2026-12-04"
+   },
+   "results": [
+    {
+     "metric": "all Dice, 16 mm + refiner",
+     "value": 0.843,
+     "scope": "20 validation scans"
+    },
+    {
+     "metric": "all Dice, 8 mm + refiner",
+     "value": 0.887,
+     "scope": "20 validation scans"
+    }
+   ],
+   "cost": {
+    "where": "Colab A100",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/plan-finer-tokens.md#Result (full run t1d_ae)"
+  },
+  {
+   "id": "ae-topology-losses",
+   "name": "Topology losses for autoencoder",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "Test of clDice and Betti matching losses to reduce splits and holes in the body autoencoder's reconstructions.",
+   "outcome": "Dropped: clDice lowered Dice and quadrupled extra holes; Betti matching was too slow. Per-structure clean-up replaces it for stray pieces.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-12-04"
+   },
+   "results": [
+    {
+     "metric": "Dice without clDice",
+     "value": 0.851,
+     "scope": "validation"
+    },
+    {
+     "metric": "Dice with clDice",
+     "value": 0.778,
+     "scope": "validation"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/plan-finer-tokens.md#intro"
+  },
+  {
+   "id": "B2",
+   "name": "Pseudo-labelling at 3 mm",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "4 TotalSegmentator tasks at 3 mm over the CTs, giving labels_v2 (body mask fix, missed lung air, unknown outside FOV, tissue/bone/muscle tasks merged).",
+   "outcome": "Done 2026-11-29, but E1/E7 showed the 3 mm pre-shrink degraded labels; superseded by B2 v2 at native resolution (labels_v2t).",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": "2026-11-29"
+   },
+   "results": [
+    {
+     "metric": "scans",
+     "value": 1226,
+     "scope": "labels_v2"
+    },
+    {
+     "metric": "removed table/pads ml",
+     "value": 271,
+     "scope": "median per scan"
+    },
+    {
+     "metric": "unknown outside FOV L",
+     "value": 2.5,
+     "scope": "median per scan"
+    }
+   ],
+   "cost": {
+    "where": "Colab GPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "labels_v2/"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "E4",
+   "name": "Fast student labeller",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "3D student network trained on teacher labels to replace slow teachers.",
+   "outcome": "Dropped 2026-12-01 on cost: pays off only past about 6,000 scans; code parked.",
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": "2026-12-01"
+   },
+   "results": [
+    {
+     "metric": "student training cost USD (estimate)",
+     "value": 30,
+     "scope": "estimate"
+    },
+    {
+     "metric": "break-even scans",
+     "value": 6000,
+     "scope": "HF prices"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "jobs/e4_cache_job.py",
+    "jobs/e4_job.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.19"
+  },
+  {
+   "id": "B3",
+   "name": "Body smoke and scaling run",
+   "track": "body-generator",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Smoke run on a few hundred scans: autoencoder gate per compartment, short generator, partial-data check.",
+   "outcome": "Superseded by T3 (scaling and design arms) in the 14.20 plan.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "B4",
+   "name": "Body full run",
+   "track": "body-generator",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Full body run scored per region and on the elf's body.",
+   "outcome": "Superseded by T4 in the 14.20 plan.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "M20",
+   "name": "Diffusion generative head",
+   "track": "body-generator",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Generative head for sharp, varied, calibrated bodies (D, v6 step 5).",
+   "outcome": "Merged into M16b (flow matching).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#9"
+  },
+  {
+   "id": "T3",
+   "name": "Generator scaling and design arms",
+   "track": "body-generator",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "About 300 scans, 5k steps each: generator 30M / 100M / 300M; on 30M: E3 filter on/off, uniform vs loss-weighted sampling, with/without pelvis-only scans (partial-data gate).",
+   "outcome": "Replaced by the generator scaling test G3 (plan-generator-scaling).",
+   "dates": {
+    "planned": "2026-12-01",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab A100",
+    "hours": 10,
+    "units": 55,
+    "usd": null
+   },
+   "depends_on": [
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "T4",
+   "name": "Full generator run",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "The full generator at the size G3 picks, about 50k steps, trained on T2's codes.",
+   "outcome": "Superseded by U5: the real generator run now trains on T2h codes that include the heads, after G4 and the head-body unification.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G4"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/plan-generator-scaling.md#After T3"
+  },
+  {
+   "id": "M6",
+   "name": "Surface to brightness code",
+   "track": "body-generator",
+   "era": "head",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "Deterministic model from surface to MAISI brightness code on the pelvis (stage A).",
+   "outcome": "Ran: brightness beat nearest body for 34 of 42 test people, but bones blurred (Dice 0.03); brightness dropped as the main target in favour of tissue labels.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-23"
+   },
+   "results": [
+    {
+     "metric": "bone Dice",
+     "value": 0.03,
+     "scope": "42 test pelvises"
+    },
+    {
+     "metric": "better than nearest body",
+     "value": "34 of 42",
+     "scope": "test people"
+    }
+   ],
+   "cost": {
+    "where": "A100",
+    "hours": 1.33,
+    "units": null,
+    "usd": 5
+   },
+   "depends_on": [
+    "M7"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#9.3"
+  },
+  {
+   "id": "F7",
+   "name": "Continuous decoder",
+   "track": "head-model",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Autoencoder decoder answering which structure is at any point; meshes from region boundaries.",
+   "outcome": "Replaced by the transformer VAE's point-query decoder (D-point-decoder, 14.9).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "M22",
+   "name": "Head in shared model",
+   "track": "head-model",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Head in the shared model from CT heads with expert face labels (H4, W7).",
+   "outcome": "Overtaken: every run since v8 trains pelvis and face together (11.3) on the flow generator M16b. Status inferred.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.3"
+  },
+  {
+   "id": "head-F3",
+   "name": "Voxel-level loss terms",
+   "track": "head-model",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Decoded one-step estimate scored with weighted cross-entropy and Dice over a broad range of t.",
+   "outcome": "Revised into D1's per-tissue shell/shape terms (14.2).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.2"
+  },
+  {
+   "id": "M16",
+   "name": "One-shot masked transformer",
+   "track": "head-model",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Masked bidirectional one-shot transformer per person, surface only, on pelvis and face (T1, W10), version 1.",
+   "outcome": "Ran and lost to copying the nearest person; over-painted small structures (~1.6x volume) and averaged where the shell does not decide. Replaced as generator by M16b; its version 2 is baseline F0.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-24"
+   },
+   "results": [
+    {
+     "metric": "median Dice, pelvis",
+     "value": 0.38,
+     "scope": "test (nearest 0.56)"
+    },
+    {
+     "metric": "median Dice, face",
+     "value": 0.23,
+     "scope": "test (nearest 0.32)"
+    },
+    {
+     "metric": "over-painting volume ratio",
+     "value": 1.6,
+     "scope": "predicted structures"
+    }
+   ],
+   "cost": {
+    "where": "T4",
+    "hours": null,
+    "units": "20,000 steps",
+    "usd": 2.4
+   },
+   "depends_on": [
+    "M15"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#2"
+  },
+  {
+   "id": "MARROW-S1.1a",
+   "name": "Decoder fine-tune on generated codes",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "S1.0 plus decoder fine-tuned on the generator's own codes.",
+   "outcome": "Skipped 2026-11-27: check 0 found generated codes already on the decoder's code set, so a decoder fine-tune has little to fix.",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-27"
+   },
+   "results": [
+    {
+     "metric": "nearest-code distance, generated vs true",
+     "value": "0.46 vs 0.47",
+     "scope": "12 val + 8 train heads"
+    },
+    {
+     "metric": "round trip, generated vs true",
+     "value": "0.40 vs 0.37",
+     "scope": "12 val + 8 train heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "check-0"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/marrow_s1_0_t16/gen_gap_NH_s0"
+   ],
+   "source": "docs/model-registry.md#Planned"
+  },
+  {
+   "id": "game-branch-body",
+   "name": "Whole-body game branch idea",
+   "track": "research",
+   "era": "body-design",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Physics compartments per region over the whole body, skeleton from the VRM rig, one stream of 16 mm tokens, rest pose, atlas for limbs, low-poly outputs plus fat-thickness map.",
+   "outcome": "Agreed 2026-11-27; superseded by the MARROW-body plan (14.16-14.20).",
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "two-branches"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.11"
+  },
+  {
+   "id": "v6-4b",
+   "name": "Anchored Gaussians and repeatability",
+   "track": "research",
+   "era": "head",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "Atlas-anchored vs free Gaussians at equal count, plus repeat fits from several seeds to decide diffusion on parameters vs a latent.",
+   "outcome": "Never run; dropped with the Gaussian representation in v6.4.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M4"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#12.2"
+  },
+  {
+   "id": "v6-4c",
+   "name": "Smallest network, exterior only",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Encoder to latent to deterministic Gaussian head, trained across 408 pelvises; exterior-only vs surface-fitted atlas, plus context ablation.",
+   "outcome": "Superseded by v6.4 T1 (E2), then v7 milestone 16 and v8 flow generator M16b.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-8",
+   "name": "Editing (v6)",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Second training task: approved asset plus instruction or portrait plus region gives a local update with exact preservation outside.",
+   "outcome": "Carried into v7 milestone 25 (Edit).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-B",
+   "name": "Coarse-to-fine Gaussian generation",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Settle the coarse layered state before fine residuals at equal budget (idea from Latent Forcing).",
+   "outcome": "Gaussians dropped; coarse-then-fine returns as the boundary refiner of v8 14.8/14.9 (D-refiner).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-step3",
+   "name": "Masked-plane loader",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Loader drawing context and target CT planes with poses and slice profiles for the Gaussian model.",
+   "outcome": "Never built; superseded by the volume-code window loader of v6.4 and then by masked label tokens (M16, then M16b).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-step5",
+   "name": "Generative head, CT then MRI",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Conditional diffusion or flow over Gaussian parameters or a latent; MRI via per-sequence tissue-to-signal map.",
+   "outcome": "Became v7 milestone 20 (Diffusion), which v8 merged into M16b flow matching.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-step6",
+   "name": "Fit and export a character",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Fit the model to the swimsuit base and clothed generation, refine, freeze and export; reopen and cut unseen planes.",
+   "outcome": "Carried into v7 milestone 24 (Character).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-step7",
+   "name": "Animation asset",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "Named meshes from anchor labels, joint frames, attachments and skin binding; slow hip and knee bend test.",
+   "outcome": "Carried into v7 milestone 21 (Rig).",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v64-volume-code",
+   "name": "Generate MAISI volume code",
+   "track": "research",
+   "era": "head",
+   "status": "superseded",
+   "horizon": null,
+   "summary": "v6.4 option A: generate the frozen MAISI autoencoder's 3D brightness code from the surface, window by window, for the whole body.",
+   "outcome": "Decided by the user 2026-11-22; its deterministic run (M6) blurred bones, so v7 replaced the target with tissue labels (M10).",
+   "dates": {
+    "planned": "2026-11-22",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M5"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#12.2"
+  },
+  {
+   "id": "M4",
+   "name": "Gaussian 3D object",
+   "track": "research",
+   "era": "head",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "Persistent per-person 3D Gaussian set rendered as CT slices (v6 steps 4a/4b); one-thigh capacity and sparse-slice fits.",
+   "outcome": "Ran: ~53k Gaussians hold a thigh, but fits to sparse slices are far worse than linear interpolation (no prior) and the saved file did not reload exactly. Dropped 2026-11-22 for option A (volume code).",
+   "dates": {
+    "planned": null,
+    "finished": "2026-11-22"
+   },
+   "results": [
+    {
+     "metric": "bone edge / skin edge / fat Dice, 53k Gaussians",
+     "value": "0.19 mm / 0.08 mm / 0.81",
+     "scope": "one thigh, k=1"
+    },
+    {
+     "metric": "bone edge at every 4th slice, 53k vs interpolation",
+     "value": "3.4 mm vs 0.20 mm",
+     "scope": "one thigh, withheld slices"
+    },
+    {
+     "metric": "native reload difference",
+     "value": "14 HU",
+     "scope": "105k-Gaussian file"
+    }
+   ],
+   "cost": {
+    "where": "HF Jobs A10G",
+    "hours": 2.6,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "v7-M3"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#12.1"
+  },
+  {
+   "id": "MARROW-S0.2-t8-k10-shell",
+   "name": "Tissue model with shell loss",
+   "track": "tissue",
+   "era": "body-design",
+   "status": "dropped",
+   "horizon": null,
+   "summary": "N plus the original shell loss ('NS'), which had the wrong target.",
+   "outcome": "Discarded: eyes collapsed.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "Dice eye",
+     "value": "0.08-0.12",
+     "scope": "test heads"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S0.2-t8-k10"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "field_exp/suite2_tvae/NS_s0",
+    "field_exp/suite2_tvae/NS_s1"
+   ],
+   "source": "docs/model-registry.md#Models"
+  }
+ ]
+}

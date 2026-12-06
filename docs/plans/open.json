@@ -1,0 +1,809 @@
+{
+ "schema": "schema.json",
+ "updated": "2026-12-05",
+ "note": "Work not achieved yet, unified from every plan: horizon \"now\" = the current body chain, \"later\" = agreed future directions; parked head-stage ideas are in parked.json.",
+ "items": [
+  {
+   "id": "G3",
+   "name": "Generator scaling arms",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "running",
+   "horizon": "now",
+   "summary": "30M / 100M / 300M flow generators trained 10k steps each on all 1,074 training scans, logging held-out loss and sampled-window Dice, to pick the size for the real run.",
+   "outcome": "30M and 100M done (100M better: loss 0.429, sampled Dice 0.259); 300M at step 6,000 of 10,000 has lower loss (0.410) than 100M at the same step (0.465) and sampled Dice 0.209 vs 0.205. Autoencoder ceiling on the same windows 0.944.",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "30M held-out loss / final sampled Dice",
+     "value": "0.523 / 0.192",
+     "scope": "117 windows, 57 val scans"
+    },
+    {
+     "metric": "100M held-out loss / final sampled Dice",
+     "value": "0.429 / 0.259",
+     "scope": "117 windows, 57 val scans"
+    },
+    {
+     "metric": "300M held-out loss / sampled Dice at step 6,000",
+     "value": "0.410 / 0.209",
+     "scope": "val windows"
+    },
+    {
+     "metric": "s/step 30M / 100M / 300M",
+     "value": "0.39 / 0.87 / 2.1",
+     "scope": "Colab L4"
+    },
+    {
+     "metric": "peak GB 30M / 100M / 300M",
+     "value": "1.6 / 3.5 / 8.5",
+     "scope": "Colab L4"
+    },
+    {
+     "metric": "autoencoder ceiling Dice",
+     "value": 0.944,
+     "scope": "same windows"
+    }
+   ],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Steps (status updated 2026-12-05)"
+  },
+  {
+   "id": "MARROW-body",
+   "name": "Full-body game model",
+   "track": "release",
+   "era": "body-design",
+   "status": "running",
+   "horizon": "now",
+   "summary": "From a character's closed body shell plus rig skeleton, generate the physics compartments of the whole body; output low-poly volumes bound to bones plus a fat-thickness map, for the flesh runtime and the R3 teacher.",
+   "outcome": "In progress: data, tree, cache and the full body autoencoder are done; generator scaling is running; head unification planned.",
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab Ultra",
+    "hours": null,
+    "units": 205,
+    "usd": 20
+   },
+   "depends_on": [
+    "T5"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "E5",
+   "name": "Weighted scan sampling arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "ready",
+   "horizon": "now",
+   "summary": "30M arm (30M:w) with loss-weighted scan sampling vs uniform sampling in the 30M baseline.",
+   "outcome": "Queued in the G3 Colab run, after the 300M arm (no layer recomputation).",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "E6",
+   "name": "Label filter side arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "ready",
+   "horizon": "now",
+   "summary": "30M arm (30M:f) trained on E3-filtered labels vs the unfiltered 30M baseline, scored on filter-clean scans; 7% of training tokens fall under the filter.",
+   "outcome": "Queued in the G3 Colab run, after the 300M arm (no layer recomputation).",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "G3p",
+   "name": "Partial data side arm",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "ready",
+   "horizon": "now",
+   "summary": "30M arm (30M:p) without the 109 lower-body-only training scans vs the baseline with them (plan rule 14.15); other regions must not drop.",
+   "outcome": "Queued in the G3 Colab run, after the 300M arm (no layer recomputation).",
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab L4",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "t3_flow/"
+   ],
+   "source": "docs/plan-generator-scaling.md#Design 5"
+  },
+  {
+   "id": "U4",
+   "name": "Head-aware autoencoder",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "blocked",
+   "horizon": "now",
+   "summary": "Autoencoder T2h: fine-tune T2 with the new head classes added (about 10k steps), or train from scratch with T2's recipe only if the fine-tune fails the gate.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab A100",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "U3",
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_ae.py"
+   ],
+   "source": "docs/plan-unify-head-body.md#Steps U4"
+  },
+  {
+   "id": "U2",
+   "name": "Head labels into body",
+   "track": "body-data",
+   "era": "body-current",
+   "status": "blocked",
+   "horizon": "now",
+   "summary": "Add the 61 TotalSegmentator heads' head-task labels into their body label maps (labels_v4), add HaN-Seg and PDDCA as head-only scans on the 2 mm body grid, and clean every airway.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "HF CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "U1"
+   ],
+   "open_questions": [
+    "HaN-Seg is no-derivatives: keep it in the body model and run a separate public variant without it, or leave it out from the start (losing 42 of 151 heads)?",
+    "2 mm head detail: accept that teeth and eyelids are finer than 2 mm, with a 1 mm head detail stage possible later?"
+   ],
+   "artifacts": [
+    "labels_v4",
+    "musclemap_merge.py",
+    "body_frames.py"
+   ],
+   "source": "docs/plan-unify-head-body.md#Steps U2"
+  },
+  {
+   "id": "U3",
+   "name": "Joint label tree and cache",
+   "track": "body-data",
+   "era": "body-current",
+   "status": "blocked",
+   "horizon": "now",
+   "summary": "One label tree over labels_v4 plus the head scans' names, then body_cache_v2; MARROW's 14 compartments and the body compartments become cuts of this tree.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "HF CPU",
+    "hours": 0.5,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "U2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "label_tree.py",
+    "body_cache_job.py",
+    "body_cache_v2"
+   ],
+   "source": "docs/plan-unify-head-body.md#Steps U3"
+  },
+  {
+   "id": "T5",
+   "name": "Generator scoring and demo",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "blocked",
+   "horizon": "now",
+   "summary": "Scoring the real generator against the baselines and showing the elf's body with input, output and overlay.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "U5"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/plan-generator-scaling.md#After T3"
+  },
+  {
+   "id": "U5",
+   "name": "Real generator run",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "blocked",
+   "horizon": "now",
+   "summary": "Encode all scans with T2h and train the generator at the size and step count G3/G4 pick, with a head region scored per compartment against MARROW-1.2 on the same 20 test heads.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G4",
+    "U4"
+   ],
+   "open_questions": [
+    "HaN-Seg in public weights: one extra generator run for a public variant without HaN-Seg, or exclude it from the start?",
+    "Cost table for the run to be approved before launch."
+   ],
+   "artifacts": [],
+   "source": "docs/plan-unify-head-body.md#Steps U5"
+  },
+  {
+   "id": "MARROW-S1.1b",
+   "name": "Joint encoder-decoder-generator fine-tune",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "blocked",
+   "horizon": "later",
+   "summary": "S1.0 encoder, decoder and generator fine-tuned together, with KL holding the latent space.",
+   "outcome": "Held after check 0: it would fit the same training heads harder while the gap is on unseen heads.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S1.1a"
+   ],
+   "open_questions": [
+    "Whether to run it at all, given the gap is generalisation to unseen heads"
+   ],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.13"
+  },
+  {
+   "id": "ae-air-skip",
+   "name": "Skip outside-air tokens",
+   "track": "body-autoencoder",
+   "era": "body-current",
+   "status": "planned",
+   "horizon": "now",
+   "summary": "Tokens whose cube lies entirely outside the body would not be tokens (decoded as outside); a speed change, not an accuracy change.",
+   "outcome": "Deferred: to be built only if 8 mm proved too slow; T2 ran at 8 mm without it (status inferred).",
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/plan-finer-tokens.md#Design 2"
+  },
+  {
+   "id": "U1",
+   "name": "Head split check",
+   "track": "body-data",
+   "era": "body-current",
+   "status": "planned",
+   "horizon": "now",
+   "summary": "List which of MARROW's test heads are also body scans and where they sit in the body splits; move any in body training to the held-out set so head scores stay comparable with MARROW-1.2.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "local",
+    "hours": null,
+    "units": null,
+    "usd": 0
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [
+    "heldout_body_v2.json"
+   ],
+   "source": "docs/plan-unify-head-body.md#Steps U1"
+  },
+  {
+   "id": "G4",
+   "name": "Scaling analysis and report",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "planned",
+   "horizon": "now",
+   "summary": "Scoring of the scaling arms: loss curves, power-law extrapolation to the real run's budget, per-structure Dice of sampled windows, a report with animations, and a head region added to scoring.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-05",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "Colab CPU",
+    "hours": 0.5,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "G3",
+    "E5",
+    "E6",
+    "G3p"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/plan-generator-scaling.md#Steps"
+  },
+  {
+   "id": "ae-4mm-detail",
+   "name": "4 mm detail tokens",
+   "track": "body-generator",
+   "era": "body-current",
+   "status": "planned",
+   "horizon": "now",
+   "summary": "Fixed budget of 4 mm detail tokens per region, spent where the coarse reconstruction is unsure, chosen by a small learned where-to-refine scorer (Ocula's gaze idea); baseline every boundary cube, fallback a warped sampling grid.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-12-04",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/plan-finer-tokens.md#Design 4"
+  },
+  {
+   "id": "arm-muscle-atlas",
+   "name": "Arm and forearm muscles",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Atlas fit of BodyParts3D/Z-Anatomy per segment inside the muscle mask for biceps, brachialis and forearm muscles, which have no open voxel source.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "cloth-sim-aug",
+   "name": "Cloth simulation augmentation",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Drape simulated garments (GarmentCode with NVIDIA Warp, Blender cloth fallback) on every training body; one model plus a cloth-mask input with dropout; age and sex inputs filled where known.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-11-27",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "HF CPU jobs",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T4"
+   ],
+   "open_questions": [
+    "Lying-down CT soft tissue under standing cloth needs a pose/gravity input or standing data"
+   ],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "hand-foot-sets",
+   "name": "Hand and foot partial sets",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "PIANO and USC hand MRI, BoneHub feet, Visible Human lower limb, Utah arthrodesis CT as partial data; MRI sets need an MRI-to-compartment step. Not in version 1.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "partial-data-rule"
+   ],
+   "open_questions": [
+    "PIANO data terms and ages to confirm"
+   ],
+   "artifacts": [
+    "hand-foot-data.md"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "vsdfullbody",
+   "name": "VSDFullBody whole bodies",
+   "track": "body-data",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "About 104 post-mortem whole bodies with hands, pseudo-labelled like TotalSegmentator; not in version 1.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "download size GB",
+     "value": 116,
+     "scope": "dataset"
+    }
+   ],
+   "cost": {
+    "where": "Colab",
+    "hours": null,
+    "units": 10,
+    "usd": null
+   },
+   "depends_on": [
+    "partial-data-rule"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "F3",
+   "name": "Tree marginal loss on generator",
+   "track": "body-generator",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Marginal set-valued loss plus tree-weighted near-miss term on the generator's decoded output (not in the autoencoder, where it collapsed plain tissue).",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-11-29",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T2"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "body_flow.py"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.21"
+  },
+  {
+   "id": "head-ixi-mri",
+   "name": "IXI MRI heads",
+   "track": "head-data",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "More training heads from IXI MRI via an MRI-to-compartment labeller gated per compartment (PDDCA and mirrored heads, the other parts of this step, went into S1.1).",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "check-0"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.13"
+  },
+  {
+   "id": "MARROW-S2.0",
+   "name": "Fine detail stage",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Stage 2: refiner inside S1's compartments predicting the continuous CT tissue field at 1 mm (later 0.5 mm), local attention, trained by diffusion forcing on noised Stage 1 codes.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "cascade",
+    "stage2-diffusion-forcing"
+   ],
+   "open_questions": [
+    "Starts after S1 is accepted; listed as later in the MARROW-body plan"
+   ],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "head-teeth-stage",
+   "name": "Teeth inside generated jaw",
+   "track": "head-model",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Teeth stage placing teeth inside the generated jaw in the mandible's frame, from ToothFairy3 adults, built by the diffusion-forcing rule.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "stage2-diffusion-forcing"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.13"
+  },
+  {
+   "id": "flesh-runtime-ardy",
+   "name": "Flesh runtime with ARDY",
+   "track": "research",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Runtime soft-body flesh driven by ARDY using MARROW-body's compartments; on its own plan, outside the MARROW-body plan.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-body"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "gravity-flag",
+   "name": "Lying versus standing gravity",
+   "track": "research",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "All CT bodies lie on their backs; version 1 records a constant 'lying' flag per source; prone-plus-supine scans (CT colonography) could later teach its effect.",
+   "outcome": null,
+   "dates": {
+    "planned": "2026-11-28",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "T4"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "medical-branch",
+   "name": "Medical detail branch",
+   "track": "research",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "Fine tissue-type model plus the refiner stage for one real person's detailed interior, after the decoder bias is fixed.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "MARROW-S2.0"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  },
+  {
+   "id": "volmusco",
+   "name": "VolMusCo runtime muscles",
+   "track": "research",
+   "era": "body-design",
+   "status": "planned",
+   "horizon": "later",
+   "summary": "VolMusCo (arXiv 2611.36883, 9-tet muscles) as a candidate muscle representation for the flesh runtime once its code is released.",
+   "outcome": null,
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.20"
+  }
+ ]
+}

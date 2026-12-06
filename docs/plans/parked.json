@@ -1,0 +1,1025 @@
+{
+ "schema": "schema.json",
+ "updated": "2026-12-05",
+ "note": "Head-stage ideas never carried into the body plan; review before reviving.",
+ "items": [
+  {
+   "id": "M23",
+   "name": "Wrists and ankles",
+   "track": "body-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Wrists and ankles learned from licensed limb-bone labels (63 CT wrists; MRI 95 ankles, 253 wrists unlabelled); fingers and toes by the existing optimisation (T6, W8).",
+   "outcome": "Wrist labels running at last report; status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [
+    "MRI limb labelling needs approval"
+   ],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#13"
+  },
+  {
+   "id": "W8",
+   "name": "Limb and whole-body data",
+   "track": "body-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Desk research of limb and whole-body CT/MRI sources (VSD sets, NMDID, Visible Human, SAROS, CADS, autoPET).",
+   "outcome": "Only open limb sources are post-mortem CT; use waits on decision D2. VSDFullBody was later copied privately for trunk work but rejected for heads (2026-11-26). Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [
+    "D2: may post-mortem CT of deceased people (VSD sets, Visible Human, possibly NMDID) be used for limbs?"
+   ],
+   "artifacts": [
+    "vsd-fullbody-ct"
+   ],
+   "source": "docs/archive/interior-model-plan-v7.md#4.1"
+  },
+  {
+   "id": "M17",
+   "name": "Context test",
+   "track": "body-generator",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Does more surface, or one revealed region (e.g. the chest's interior), help the pelvis (T2, E3).",
+   "outcome": "To continue with the flow generator after F1-F5. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M16b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#7"
+  },
+  {
+   "id": "M18",
+   "name": "Trunk model",
+   "track": "body-generator",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "One model over chest, abdomen and pelvis (T3).",
+   "outcome": "To continue with the flow generator after F1-F5. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M16b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#7"
+  },
+  {
+   "id": "M19",
+   "name": "Seams between regions",
+   "track": "body-generator",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Regions agree where they meet and long bones stay continuous (T4); seam test on whole-body PET/CT with a trunk window overlapping the pelvis by ~5 cm, independent vs revealed overlap.",
+   "outcome": "Arm (b) to use MAGI-1-style chunks, but MAGI-2 reading prefers one stream over the whole body while tokens fit, chunks as fallback. Needs a trunk part first. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M18"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.8"
+  },
+  {
+   "id": "M21",
+   "name": "Rig meshes and binding",
+   "track": "body-generator",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Fixed-topology meshes fitted into generated labels, layer surfaces and skeleton binding (T5, v6 step 7).",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M16b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#13"
+  },
+  {
+   "id": "M24",
+   "name": "Stylised standing characters",
+   "track": "body-generator",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Plausibility and repeatability on stylised standing characters, swimsuit base (T7, v6 step 6).",
+   "outcome": "A first character (elf) was generated (elf-first); the full test is still to do. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M16b",
+    "P2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#13"
+  },
+  {
+   "id": "H2",
+   "name": "IXI MRI head labels",
+   "track": "head-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Tissue labels for 581 IXI T1 heads with the learned MRI model.",
+   "outcome": "Local check on 6 heads: eyes found in 5 of 6, but bone/fat patches inside the brain; fixes (SynthStrip brain mask, retrain on SynthRAD pairs) pending. Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "eyes found",
+     "value": "5 of 6",
+     "scope": "IXI local check"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-test1"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "ixi-t1-t2"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.4"
+  },
+  {
+   "id": "face-label-repair",
+   "name": "Face labels at the source",
+   "track": "head-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Fill missing HaN-Seg classes (brain, trachea, neck vertebrae) with licensed TotalSegmentator tasks and retrain the face autoencoder with a marginal loss.",
+   "outcome": "Raised in the 2026-11-24 review; not reported as run, and the move to tissue types reduces the need. Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#10"
+  },
+  {
+   "id": "head-400",
+   "name": "400-500 heads with face",
+   "track": "head-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Grow from 103 to 400-500 labelled heads with the face in view, open sources only.",
+   "outcome": "Census and searches done; after SynthRAD was found defaced, full-face labelled heads are 90 (HaN-Seg 42 + PDDCA 48) plus TotalSegmentator 61 not yet re-fetched. Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "full-face labelled heads",
+     "value": 90,
+     "scope": "HaN-Seg + PDDCA, 2026-11-26"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.6"
+  },
+  {
+   "id": "head-cq500",
+   "name": "CQ500 upper heads",
+   "track": "head-data",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "491 brain-protocol head CTs covering about the top 148 mm, no whole jaw.",
+   "outcome": "Upper head only, and only after a coverage fact removes the harm seen in test 2. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [
+    {
+     "metric": "heads",
+     "value": 491,
+     "scope": "CQ500"
+    },
+    {
+     "metric": "jaw whole",
+     "value": "0 of 20",
+     "scope": "sampled"
+    }
+   ],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-coverage-fact"
+   ],
+   "open_questions": [],
+   "artifacts": [
+    "cq500-ct"
+   ],
+   "source": "docs/archive/interior-model-plan-v8.md#14.4"
+  },
+  {
+   "id": "D-cheap",
+   "name": "Cheap flow training changes",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Logit-normal timesteps, QK-norm, condition dropout and classifier-free guidance on the shell, shell as points with normals, token curriculum, small noise on revealed tokens.",
+   "outcome": "Adopt in the next phase for both directions; not in suite1. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "D-point-decoder",
+   "name": "Point-query decoder",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Transformer VAE decoder from any (x, y, z) to tissue probabilities by cross-attention, trained on points near boundaries.",
+   "outcome": "Top decision of the 3D-generator survey; replaces the pixel-shuffle head after a gate comparison. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-D2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "D-refiner",
+   "name": "Boundary refiner stage",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Small refiner sharpening boundaries at 1 mm after the 8 mm generator, trained on noised true coarse codes (MAGI-2, Seed3D 2.0, UltraShape).",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-D2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "D-sdf-target",
+   "name": "Signed distance per tissue",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Signed distance per tissue as a target beside the shares (TripoSG style) for sharp fascia and fat boundaries.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-D2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "F0b",
+   "name": "One-shot without nearest person",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "One-shot run without the nearest person, completing the two-by-two with F0, F1, F1b on the pelvis.",
+   "outcome": "Decided to run 2026-11-24, but retrieval was later made a last backup; no result reported. Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": 2
+   },
+   "depends_on": [
+    "F0"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#7"
+  },
+  {
+   "id": "F1b",
+   "name": "Flow with retrieved reference",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Flow matching with a retrieved training person as a second reference token block; flow on the difference.",
+   "outcome": "User decision 2026-11-24: a last backup only, after full-training flow and more data fall short. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.3"
+  },
+  {
+   "id": "F2",
+   "name": "Separate early weights per token kind",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Own early-layer weights per token kind (shell, facts, noise) against shared weights.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#7"
+  },
+  {
+   "id": "F4",
+   "name": "Unlabelled classes as facts",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Source drawing convention given as fact tokens; pass condition replaced by a hidden-structure test (hide a really drawn structure, ask for the full list, measure recovery).",
+   "outcome": "Not run; status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#10"
+  },
+  {
+   "id": "F5",
+   "name": "Sampling steps and guidance",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Number of solver steps and guidance strength chosen on validation people by the section 5 scores.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#7"
+  },
+  {
+   "id": "F6",
+   "name": "Shell-swap test",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Fixed seed, shells exchanged between matched held-out people; bone centres, widths and skin-to-bone depths must follow the shell, which catches a memorised body.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#10"
+  },
+  {
+   "id": "M16b",
+   "name": "Shell-conditioned flow matching",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Generator as flow matching: shell tokens, fact tokens and noise tokens in one sequence denoised by one transformer (tests F1-F5); replaces the one-shot model and absorbs milestone 20.",
+   "outcome": "F1 beat the one-shot baseline and nearest person; work continues with the transformer VAE tokenizer and D1/D2 directions. Status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M15"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#9"
+  },
+  {
+   "id": "P1",
+   "name": "Head size/shift/turn sensitivity",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Sensitivity of the head model to size (10, 20%), shift (5, 10 mm) and turn (5, 10 deg) on real test heads.",
+   "outcome": "Running on laptop at last report; status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "laptop",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.4"
+  },
+  {
+   "id": "P2",
+   "name": "Input normalisation from shell",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Upright, midline from the symmetry plane, one size from bare skin, no ear or eye keypoints; must match the anatomy frame within P1's tolerance.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": "CPU",
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "P1"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.4"
+  },
+  {
+   "id": "P3",
+   "name": "Training with frame jitter",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Train on shell-derived frames with size, shift and turn jitter so scores hold under P1's errors.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-24",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "P1",
+    "P2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#11.4"
+  },
+  {
+   "id": "arch-30k",
+   "name": "Two architectures at 30k steps",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "D1 and D2 at 30,000 steps each on the same heads, 2-3 seeds per arm, compared on per-tissue scores, draw agreement, shell swap, reruns and the elf 3D page.",
+   "outcome": "A cost table is due before either run. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-D1",
+    "head-D2",
+    "head-400"
+   ],
+   "open_questions": [
+    "Approval of the cost table before the 30,000-step runs"
+   ],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.2"
+  },
+  {
+   "id": "head-D1",
+   "name": "Flow plus shape terms",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Current pipeline with per-tissue shell terms (soft centroid, soft volume, surface distance, topology) on the decoded one-step estimate; revised F3.",
+   "outcome": "As built (NS) it hurt badly; next a small test applying it only near the end of the noise schedule and checking its value on true codes. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "suite2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.10"
+  },
+  {
+   "id": "head-coverage-fact",
+   "name": "Coverage fact for partial heads",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "A per-head coverage fact and/or lower loss weight for partial heads, to remove the harm found in test 2.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "head-test2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.3"
+  },
+  {
+   "id": "nsp-fair",
+   "name": "Masked faces added to N",
+   "track": "head-model",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Fair test of masked partial SynthRAD faces added to N without the shell loss.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "suite2"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.10"
+  },
+  {
+   "id": "D-distill",
+   "name": "Step and decoder distillation",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Shortcut/step distillation of the flow to 1-4 steps and a distilled fast decoder for games and VRChat.",
+   "outcome": "Kept as an option; speed work targets the runtime (compact interior, fast decoder, flesh simulation) since generation runs once per asset. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "D-muon",
+   "name": "Muon vs AdamW test",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Muon-type optimiser against AdamW on the transformer VAE and the flow, same steps.",
+   "outcome": "Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-26",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.8"
+  },
+  {
+   "id": "D-reward",
+   "name": "Reward post-training",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Reward or preference post-training for anatomical plausibility, punishing clearly inhuman predictions.",
+   "outcome": "Later, once the base model is stable. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#14.9"
+  },
+  {
+   "id": "M25",
+   "name": "Local edits",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Local edits such as thicker thighs, bigger eyes, match a portrait (v6 step 8); partial reveal in the flow trains the mechanism.",
+   "outcome": "Later. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "M16b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v7.md#13"
+  },
+  {
+   "id": "v6-C",
+   "name": "Noise per modality",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Vary CT and MRI observation quality independently on paired head-and-neck CT/MR (idea from Modality Forcing).",
+   "outcome": "Not run and not mentioned after v6; status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#7"
+  },
+  {
+   "id": "v6-facts",
+   "name": "Optional description test",
+   "track": "research",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Structured person facts (age, sex, build) with unknown flags; three runs: facts hidden, user-statable facts, measured ranks (upper reference only).",
+   "outcome": "Kept through v6.4 and v7 (benchmark row 'model with facts'); in v8 facts enter as fact tokens with dropout. The dedicated test has not been reported; status inferred. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": null,
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v6.md#5b"
+  },
+  {
+   "id": "F8",
+   "name": "Fascia layer",
+   "track": "tissue",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Deep fascia as the predicted fat|muscle surface; atlas sheets fitted onto it only to name patches; thickness and stiffness from literature.",
+   "outcome": "Proposed, not built. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F8a",
+    "F8b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#12.3"
+  },
+  {
+   "id": "F9",
+   "name": "Septa and tendons",
+   "track": "tissue",
+   "era": "head",
+   "status": "parked",
+   "horizon": null,
+   "summary": "Septa and tendons from atlas muscles fitted to the predicted bones and named muscles; septa scored with F8a's script.",
+   "outcome": "Proposed, not built. Parked 2026-12-05: from the head-stage plans, not carried into the body plan; review before reviving.",
+   "dates": {
+    "planned": "2026-11-25",
+    "finished": null
+   },
+   "results": [],
+   "cost": {
+    "where": null,
+    "hours": null,
+    "units": null,
+    "usd": null
+   },
+   "depends_on": [
+    "F8a",
+    "F8b"
+   ],
+   "open_questions": [],
+   "artifacts": [],
+   "source": "docs/archive/interior-model-plan-v8.md#12.3"
+  }
+ ]
+}

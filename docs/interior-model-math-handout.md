@@ -1,6 +1,6 @@
 # Interior model: training and decoding mathematics
 
-Handout for review, 2026-11-24. It states what the code does today (`research/interior_model/flow_f1.py`, `flow_sample.py`, `face_compress.py`, `elf_shell.py`), the fault found in decoding and its fix, and the changes proposed next. Design background is in [interior-model-plan-v8.md](interior-model-plan-v8.md). Section 9 lists the points where I am least sure and would most like to be checked.
+Handout for review, 2026-11-24. It states what the code does today (`research/interior_model/flow_f1.py`, `flow_sample.py`, `face_compress.py`, `elf_shell.py`), the fault found in decoding and its fix, and the changes proposed next. Design background is in [interior-model-plan-v8.md](archive/interior-model-plan-v8.md). Section 9 lists the points where I am least sure and would most like to be checked.
 
 ## 1. Task
 
