@@ -18,7 +18,7 @@ Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; re
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -168,6 +168,9 @@ def arm_main(arm, sp, out):
 
 if __name__ == '__main__':
     repo = sys.argv[1] if len(sys.argv) > 1 else None; LOCAL = os.environ.get('LOCAL'); C_ = os.environ.get('COMMIT', 'main')
+    if os.environ.get('GPUS') and not os.environ.get('ARM'):                             # only on the cards named (e.g. H100,A100,RTX PRO 6000): a silent fallback exits at once
+        import torch; name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none'
+        if not any(g.strip().lower() in name.lower() for g in os.environ['GPUS'].split(',')): log('GPU', name, 'is not one of', os.environ['GPUS'], '- not starting'); sys.exit(3)
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
