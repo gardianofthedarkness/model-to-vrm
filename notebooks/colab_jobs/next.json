@@ -1,1 +1,1 @@
-{"note": "C2 scoring (plan-body-compartments): units 30M vs G3 leaf 30M cut to units on the 117 final windows, then the elf with both; runs after the C2 units chain in the same session, 2026-12-06", "job": "c2_score_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "6462921", "env": {"OUT": "c2"}}
+{"note": "nothing queued (elf whole-body interior finished 2026-12-06: elf_body/gen_300m_40k_s0.npz)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
