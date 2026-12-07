@@ -3,7 +3,10 @@
   leaf arm   gen_leaf30m.npz: decoded leaves -> units by the labeller (body_units.Cutter.units_of, as on the truth)
 Per arm: pieces per unit inside her body (raw and after the rule), and meshes per tissue family (marching cubes on each
 family's mask smoothed by one voxel, simplified). The skin goes in its own file (shared by both arms).
-Writes <out>/skin.json, <out>/<arm>.json, <out>/pieces.json. args: <elf_body dir> <elf_pipe dir> <out dir>"""
+Writes <out>/skin.json, <out>/<arm>.json, <out>/pieces.json. env ARMS: gen tags (default units30m,leaf30m; a tag
+starting with 'leaf' is a leaf-trained arm, any other a units arm), e.g. c3_ctrl,c3_hint,c3_hint_off,c3_nohint (C3).
+With elf_body/elf_cover.npz (her hair and loose cloth, C3), pieces.json also gets per arm the tissue litres decoded
+inside that cover. args: <elf_body dir> <elf_pipe dir> <out dir>"""
 import os, sys, json, base64, numpy as np, fast_simplification, cc3d, trimesh
 from scipy import ndimage as ndi
 from skimage import measure
@@ -15,7 +18,8 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'model_to_vrm', 'common'
 sys.path.insert(0, os.path.join(HERE, '..')); import body_units as bu
 tok = get('huggingface')
 root = snapshot_download(R, repo_type='dataset', token=tok, allow_patterns=['body_cache_v1/index.json', 'body_units/body_units_v1.json'])
-for f in ('gen_units30m.npz', 'gen_leaf30m.npz'): hf_hub_download(R, 'elf_body/' + f, repo_type='dataset', token=tok, local_dir=os.path.dirname(ed.rstrip('/\\')))
+ARMS = os.environ.get('ARMS', 'units30m,leaf30m').split(',')
+for f in ['gen_%s.npz' % a for a in ARMS]: hf_hub_download(R, 'elf_body/' + f, repo_type='dataset', token=tok, local_dir=os.path.dirname(ed.rstrip('/\\')))
 rules = json.load(open(os.path.join(root, 'body_units/body_units_v1.json'))); fu = rules['final_units']
 Cut = bu.Cutter(os.path.join(root, 'body_cache_v1'), rules); NONE = Cut.I['none']; leafL = np.array(Cut.I['leaves'])
 to_final = np.array([fu.index(rules['merge'].get(u, u)) for u in Cut.units], np.int64); OUTU = fu.index('outside')
@@ -64,9 +68,15 @@ if not os.path.exists(os.path.join(out, 'skin.json')):
     json.dump(dict(meshes=[pack('skin (input)', (0.85, 0.85, 0.9), np.asarray(sk.vertices), np.asarray(sk.faces), body.sum() * 8 / 1000, 100000)]), open(os.path.join(out, 'skin.json'), 'w'))
 
 PC = {}
-for arm in ('units30m', 'leaf30m'):
+cvf = os.path.join(ed, 'elf_cover.npz'); COVER = None
+if os.path.exists(cvf): z_ = np.load(cvf); COVER = np.unpackbits(z_['cover'])[:np.prod(z_['shape'])].reshape(z_['shape']).astype(bool) & body
+if COVER is not None and not os.path.exists(os.path.join(out, 'cover.json')):                  # her hair and loose cloth, for the C3 page
+    ii = np.argwhere(COVER); a = np.maximum(ii.min(0) - 3, 0); b = ii.max(0) + 4
+    v, f, _, _ = measure.marching_cubes(np.pad(ndi.gaussian_filter(COVER[a[0]:b[0], a[1]:b[1], a[2]:b[2]].astype(np.float32), 1.0), 1), 0.5, step_size=2); v = corner + (v - 1 + a) * 2.0
+    json.dump(dict(meshes=[pack('hair and loose cloth', (0.95, 0.55, 0.15), v, f, COVER.sum() * 8 / 1000, 60000)]), open(os.path.join(out, 'cover.json'), 'w'))
+for arm in ARMS:
     pred = np.load(os.path.join(ed, 'gen_%s.npz' % arm))['pred'].astype(np.int64)
-    if arm == 'units30m':
+    if not arm.startswith('leaf'):
         raw = np.where(pred == NONE, -1, pred); u = small_rule(raw)
     else:
         nodes = np.where(pred == NONE, NONE, leafL[np.minimum(pred, len(leafL) - 1)]).astype(np.uint16)
@@ -74,6 +84,9 @@ for arm in ('units30m', 'leaf30m'):
         raw = np.where(U < 0, -1, to_final[np.maximum(U, 0)]); u = small_rule(raw)
     raw = np.where(body, raw, -1); u = np.where(body, u, -1)
     PC[arm] = dict(raw=pieces(raw), rule=pieces(u))
+    if COVER is not None:
+        PC[arm]['cover_litres'] = round(float(COVER.sum()) * 8e-6, 2); PC[arm]['cover_tissue_litres'] = round(float((COVER & (u >= 0) & (u != OUTU)).sum()) * 8e-6, 2)
+        print(arm, 'tissue in her hair/cloth', PC[arm]['cover_tissue_litres'], 'of', PC[arm]['cover_litres'], 'L', flush=True)
     tot = lambda d: sum(v['pieces'] for v in d.values())
     print(arm, 'pieces raw', tot(PC[arm]['raw']), 'after rule', tot(PC[arm]['rule']), flush=True)
     G = fam[np.where(u < 0, len(fu), u)]; meshes = []
