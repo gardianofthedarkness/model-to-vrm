@@ -1,1 +1,1 @@
-{"note": "C2b staging test (plan-body-compartments): units 30M stage 1 scored with head windows, then 4k-step head stage four ways (h100 no replay, h75, h50, h0 control); L4/A100/H100 only, 2026-12-07", "job": "c2b_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "96c5b29", "env": {"GPUS": "L4,A100,H100", "STEPS_FT": "4000", "PAR": "2", "OUT": "c2b_flow"}}
+{"note": "nothing queued (C2b staging test finished 2026-12-07: c2b_flow/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
