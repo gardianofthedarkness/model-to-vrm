@@ -70,7 +70,7 @@ if __name__ == '__main__':
         HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='C3 covered copies (%s)' % MODE, ignore_patterns=['*.tmp.npz'])
     def uploader():
         while not stop.wait(1200):
-            if LOCAL or not repo: continue
+            if LOCAL or not repo or MODE == 'encode': continue                                # encode rewrites files in place: a mid-upload rewrite left a broken file on the hub
             try: upload()
             except Exception as ex: log('upload failed', type(ex).__name__)
     threading.Thread(target=uploader, daemon=True).start()
@@ -120,4 +120,14 @@ if __name__ == '__main__':
         for k in range(5):
             try: upload(); break
             except Exception as ex: log('upload retry', k, type(ex).__name__); time.sleep(60)
+        from huggingface_hub import HfApi                                                    # check: every local copy is on the hub at its local size; re-send the rest
+        api = HfApi()
+        for k in range(3):
+            hub = {x.path.split('/')[-1]: x.size for x in api.list_repo_tree(repo, OUT, repo_type='dataset', recursive=True) if hasattr(x, 'size')}
+            diff = [f for f in os.listdir(OUT) if f.endswith('.npz') and not f.endswith('.tmp.npz') and hub.get(f) != os.path.getsize(os.path.join(OUT, f))]
+            log('hub check: copies differing from local', len(diff), diff[:5])
+            if not diff: break
+            from huggingface_hub import CommitOperationAdd
+            for i in range(0, len(diff), 200):
+                api.create_commit(repo, [CommitOperationAdd(OUT + '/' + f, os.path.join(OUT, f)) for f in diff[i:i + 200]], repo_type='dataset', commit_message='C3 covered copies: re-sent %d' % len(diff[i:i + 200]))
     log('C3 prep done')

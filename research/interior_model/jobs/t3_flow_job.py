@@ -84,9 +84,11 @@ def arm_main(arm, sp, out):
         """covered copies of scan c (c3_prep_job.py): Scan objects with their own codes (tok)"""
         out = []; k = 0
         while COV and os.path.exists(os.path.join(COV, '%s~c%d.npz' % (c, k))):
-            z = np.load(os.path.join(COV, '%s~c%d.npz' % (c, k)))
+            f = os.path.join(COV, '%s~c%d.npz' % (c, k)); k += 1
+            try: z = np.load(f); assert 'tok' in z.files, 'no codes'
+            except Exception as ex: log(arm, 'skipping unreadable copy', os.path.basename(f), type(ex).__name__, ex); continue
             sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, z['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = np.zeros(len(sc.idx), bool)
-            sc.name = '%s~c%d' % (c, k); out.append(fit_feat(sc)); k += 1
+            sc.name = os.path.basename(f)[:-4]; out.append(fit_feat(sc))
         return out
     SC = [load_scan(c) for c in tr]; VS = {c: load_scan(c) for c in va}
     CP = [load_copies(c) for c in tr] if CS else [[] for _ in tr]
@@ -255,6 +257,17 @@ if __name__ == '__main__':
     if E('NTRAIN', 0): tr = tr[:E('NTRAIN', 0)]
     if E('NVAL', 0): va = va[:E('NVAL', 0)]
     covd = (E('LOCAL_COV', '') if LOCAL else os.path.join(root, os.environ['COV'])) if os.environ.get('COV') else None
+    if covd and not LOCAL:                                                                # a copy that does not open, or lacks codes, is fetched once more (C3: one bad file stopped both arms)
+        import zipfile; bad = []
+        for f in sorted(os.listdir(covd)):
+            if not f.endswith('.npz'): continue
+            try: ok = zipfile.is_zipfile(os.path.join(covd, f)) and 'tok' in np.load(os.path.join(covd, f)).files
+            except Exception: ok = False
+            if not ok: bad.append(f)
+        for f in bad:
+            try: hf_hub_download(repo, os.environ['COV'] + '/' + f, repo_type='dataset', force_download=True)
+            except Exception as ex: log('re-download failed', f, type(ex).__name__)
+        log('covered copies checked', len(os.listdir(covd)), 'unreadable or without codes', len(bad), bad[:5])
     json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     arms = E('ARMS', '30m,30m:f,30m:w,30m:p,100m,300m').split(','); log('train', len(tr), 'val', len(va), 'arms', arms)
     done = set(); fl_ = []

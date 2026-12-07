@@ -31,6 +31,8 @@ run('t3_flow_job.py', dict(common, ARMS='30m', STEPS=str(S2), PAR='1', INIT_FROM
 run('t3_flow_job.py', dict(common, ARMS='30m:c50k,30m:c50', STEPS=str(S2), PAR=os.environ.get('PAR', '2'), INIT_FROM='t3u_flow/30m%.0s/flow.pt'))
 from huggingface_hub import HfApi
 have = set(HfApi().list_repo_files(R, repo_type='dataset'))
+for a in ('30m_c50k', '30m_c50'):                                                         # the elf runs need trained arms: stop if one has no result
+    if '%s/%s/result.json' % (OUT, a) not in have: log('arm', a, 'has no result - not running the elf'); sys.exit(1)
 for tag, ck, hint in [('c3_ctrl', 'c2b_flow/30m_h0/flow.pt', '1'), ('c3_hint', OUT + '/30m_c50k/flow.pt', '1'), ('c3_hint_off', OUT + '/30m_c50k/flow.pt', '0'), ('c3_nohint', OUT + '/30m_c50/flow.pt', '1')]:
     if 'elf_body/gen_%s.npz' % tag in have: log('elf', tag, 'already there'); continue
     run('elf_body_gen_job.py', dict(COMMIT=C_, ARM='30m', CKPT=ck, HINT=hint, TAG=tag, CODES='codes_t2u', CACHE='body_units_v1', AE='t2u_ae/8_set_rk8/ae.pt'))
