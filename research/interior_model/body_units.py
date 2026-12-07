@@ -166,6 +166,21 @@ def check(cdir, rules, scans):
         print('%s  leaves: %5d pieces, stray %.3f | units: %4d pieces, stray %.3f' % (c, pl, sl / max(vl, 1), pu, su / max(vu, 1)), flush=True)
     return rows
 
+def units_index(I, rules):
+    """index.json of the units cache, in body_cache's format: a root 'body' with one leaf per unit"""
+    fu = rules['final_units']; names = ['body'] + fu; n = len(fu)
+    return dict(note='body units (body_units.py, C1 of plan-body-compartments): one leaf per unit under a root; same tokens, shell and frames as ' + I.get('note', '')[:60],
+                mm=I['mm'], F=I['F'], none=I['none'], outside=names.index('outside'), leaves=list(range(1, n + 1)), target_names=names,
+                target_leaves=[list(range(n))] + [[k] for k in range(n)], leaf_names=fu, parent=[-1] + [0] * n, segments=I['segments'],
+                scans=I['scans'], failed=I.get('failed', []), rules=rules)
+
+def apply_one(C, c, out):
+    z = C.scan(c); U = C.units_of(z); fu = C.rules['final_units']
+    to_node = np.array([fu.index(C.rules['merge'].get(u, u)) + 1 for u in C.units] + [C.I['none']], np.int64)
+    nodes = to_node[np.where(U < 0, len(C.units), U)].astype(np.uint16)
+    d = {k: z[k] for k in z.files}; d['nodes'] = nodes
+    np.savez_compressed(os.path.join(out, c + '.npz'), **d); return c
+
 if __name__ == '__main__':
     mode, cdir, jf = sys.argv[1:4]
     rest = sys.argv[4:]
@@ -174,3 +189,8 @@ if __name__ == '__main__':
     elif mode == 'check':
         rules = json.load(open(jf)); scans = rest or rules['fit_scans']; R = check(cdir, rules, scans)
         json.dump(R, open(jf.replace('.json', '_check.json'), 'w'), indent=1)
+    elif mode == 'apply':
+        rules = json.load(open(jf)); out = rest[0]; os.makedirs(out, exist_ok=True); C = Cutter(cdir, rules)
+        scans = rest[1:] or sorted(C.I['scans']); json.dump(units_index(C.I, rules), open(os.path.join(out, 'index.json'), 'w'))
+        for c in scans:
+            if os.path.exists(os.path.join(cdir, c + '.npz')): apply_one(C, c, out)
