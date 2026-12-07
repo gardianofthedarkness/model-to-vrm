@@ -67,7 +67,7 @@ if not os.path.exists(os.path.join(out, 'skin.json')):
     sk = trimesh.Trimesh(skin, F0, process=False); sk.merge_vertices()                              # 378 seam pieces: weld before simplifying
     json.dump(dict(meshes=[pack('skin (input)', (0.85, 0.85, 0.9), np.asarray(sk.vertices), np.asarray(sk.faces), body.sum() * 8 / 1000, 100000)]), open(os.path.join(out, 'skin.json'), 'w'))
 
-PC = {}
+PC = json.load(open(os.path.join(out, "pieces.json"))) if os.path.exists(os.path.join(out, "pieces.json")) else {}   # runs add to it
 cvf = os.path.join(ed, 'elf_cover.npz'); COVER = None
 if os.path.exists(cvf): z_ = np.load(cvf); COVER = np.unpackbits(z_['cover'])[:np.prod(z_['shape'])].reshape(z_['shape']).astype(bool) & body
 if COVER is not None and not os.path.exists(os.path.join(out, 'cover.json')):                  # her hair and loose cloth, for the C3 page
@@ -86,7 +86,9 @@ for arm in ARMS:
     PC[arm] = dict(raw=pieces(raw), rule=pieces(u))
     if COVER is not None:
         PC[arm]['cover_litres'] = round(float(COVER.sum()) * 8e-6, 2); PC[arm]['cover_tissue_litres'] = round(float((COVER & (u >= 0) & (u != OUTU)).sum()) * 8e-6, 2)
-        print(arm, 'tissue in her hair/cloth', PC[arm]['cover_tissue_litres'], 'of', PC[arm]['cover_litres'], 'L', flush=True)
+        if 'DC' not in globals(): DC = ndi.distance_transform_edt(~(body & ~COVER)) * 2.0          # mm from her body under the cover
+        T = COVER & (u >= 0) & (u != OUTU); PC[arm]['cover_tissue_by_mm'] = {'%d-%s' % (lo, hi if hi < 1e9 else 'up'): [round(float((T & (DC > lo) & (DC <= hi)).sum()) * 8e-6, 2), round(float((COVER & (DC > lo) & (DC <= hi)).sum()) * 8e-6, 2)] for lo, hi in ((0, 8), (8, 16), (16, 32), (32, 1e9))}
+        print(arm, 'tissue in her hair/cloth', PC[arm]['cover_tissue_litres'], 'of', PC[arm]['cover_litres'], 'L | by mm from her body (tissue, cover)', PC[arm]['cover_tissue_by_mm'], flush=True)
     tot = lambda d: sum(v['pieces'] for v in d.values())
     print(arm, 'pieces raw', tot(PC[arm]['raw']), 'after rule', tot(PC[arm]['rule']), flush=True)
     G = fam[np.where(u < 0, len(fu), u)]; meshes = []

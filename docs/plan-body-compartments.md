@@ -126,6 +126,25 @@ Cost: covers on one HF CPU job (about an hour on 16 cores, about $1) or locally 
 a Colab L4 (2 arms in parallel plus scoring), a few compute units. Not done here: posed bodies (C4), and arms and legs
 under sleeves beyond what the scans hold.
 
+*C3 result (2026-12-07): big gain, gates not passed.* Covers made locally (`cov_v1`: 2,205 copies, median cover 3.6 L,
+32 empty); test on a Colab L4. 64 training scans ran without covers: an upload during the encoding rewrote 128 copies
+mid-transfer (fixed: no uploads while encoding, a size check after; the 128 intact copies are back on the hub but still
+need their codes before covers become the default).
+
+| model | plain Dice (57 val) | covered Dice | cover decoded as tissue | elf: tissue in her 23.4 L hair/cloth |
+|---|---|---|---|---|
+| control (`c2b_flow/30m_h0`) | 0.471 | 0.434 | 94.7% | 22.5 L |
+| covers, no hint (`c3_flow/30m_c50`) | 0.464 | 0.450 | 30.4% | 15.9 L |
+| covers with hint (`30m_c50k`) | 0.468 | 0.448 | 33.6% | 15.7 L |
+| same, hint zeroed | | 0.448 | 42.3% | 17.0 L |
+
+Autoencoder ceiling: 0.2% of cover decoded as tissue. Gates: forgetting passes (−0.007 and −0.004); cover as tissue
+fails (30-34% against under 5%); covered Dice fails narrowly (−0.015 and −0.019 against 0.01; the control is −0.037).
+The hint does not help: the arm with it leans on it (42% without) and is no better than the arm without it. On the
+elf the gain is much smaller than on the validation covers: two thirds of her hair/cloth is still tissue, about half
+of it even more than 32 mm from her body. Her cover is 47% of her body volume, the very top of the drawn range
+(uniform up to 47%, median 3.6 L), so she sits in the tail of what was trained.
+
 **C4. Limbs.** Data (details in `body-data-census.md` and `limb-data-research.md`):
 
 | source | coverage | count | licence / access | status |
