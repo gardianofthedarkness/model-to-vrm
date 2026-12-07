@@ -229,3 +229,19 @@ Files with no violation at all: loose_vote.py, contacts_combine.py, contacts_spl
 | label_filter.py | VOL_MAD = 3.0 | a muscle label is flagged when its log volume lies more than 3 robust deviations (MAD scaled to a standard deviation) from the same muscle over all scans; muscles cut by the scan are skipped | E3, plan v8 14.19 |
 | label_filter.py | MUSCLE_HU = (-29, 150) | the skeletal-muscle CT window of body-composition work (Mitsiopoulos et al. 1998, the Alberta protocol); a teacher muscle label is flagged "outside" when under half its voxels fall in it | E3, plan v8 14.19 (cited, not tuned) |
 | label_filter.py | EDGE_BAND = 3, EDGE_SLICES = 1, EDGE_WIDE = 0.295 | a bone end counts as cut by the scan when it lies within EDGE_BAND slices of the body's first/last slice under the bone's own footprint and its end slice is at least EDGE_WIDE of its median slice area; both measured by edge_band.py on labels_v2t (1226 scans): WIDE equalises misjudged cut ends (gap 0) and real ends (gap > 30); BAND is the last gap where P(cut given a wide end) stays above one half | E3, plan v8 14.19 (measured, not tuned; FAR = 30 only picks the reference set) |
+
+## research/interior_model/body_covers.py (C3 hair and cloth covers, 2026-12-07)
+
+Measured, not hand-set: cover thickness and air gap (deciles of the elf's own hair and loose cloth), the largest cover
+volume per body volume (0.47, hers), the grid extension (her 99th-percentile reach, 86 mm -> 6 tokens).
+Choices with no data behind them yet (the cloth simulation of plan v8 14.14 should replace the hand-shaped kinds):
+
+| where | value | what it does | data that could set it |
+|---|---|---|---|
+| `random_cover` | target volume even in [0, 0.47] x body | how much cover a copy gets | cover volumes of many characters (Meshy CC0 gallery with loose masks) |
+| `random_cover` | 2 tries per kind | how many kinds are stacked | as above |
+| `make_cover` tight | each trunk segment with p = 1/2 | which segments a tight layer covers | garment coverage statistics |
+| `make_cover` panels | 1-3 panels, 5-25% of the grid width | panel count and width | measured panels |
+| `make_cover` back part | body middle +- 1/4 of its depth | where long hair and capes start | hair masks of many characters |
+| `make_cover` band | 5 voxels (10 mm) high | skirt / panel anchor band | waistband heights |
+| `make_cover` cape | top 30% of the girdle/thorax span | cape anchor | measured capes |
