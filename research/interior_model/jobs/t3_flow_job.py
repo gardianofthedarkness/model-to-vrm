@@ -8,6 +8,8 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   f = label filter (E6): tokens holding an E3-flagged muscle label carry no loss
   w = loss-weighted scan sampling (E5): a scan is drawn with probability proportional to its last training loss
   p = without the lower-body-only scans (partial-data gate: other regions must not drop when they are added)
+  h<N> = staging (C2b of plan-body-compartments): N% of the windows centred on a random head token of a scan holding a
+        head, the rest drawn as usual (replay); with INIT_FROM it fine-tunes an earlier stage
 Every arm: same training scans (all training scans minus D5 held-out), windows of W tokens, B windows per step, steps,
 seed. Every EVAL steps: held-out velocity loss on fixed validation windows (fixed noise and t), and sampled windows
 from noise on validation scans, decoded by the autoencoder and scored per structure against the truth, with the
@@ -17,14 +19,14 @@ runs on all validation scans; the sampled codes are saved.
 Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; result.json; samples.npz) and
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
-(30m,30m:f,30m:w,30m:p,100m,300m), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
+(30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
 windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
 def log(*a): print('T3 %6.0fs' % (time.time() - t0), *a, flush=True)
 SIZES = {'30m': (512, 10), '100m': (768, 14), '300m': (1024, 24), 'tiny': (64, 2)}
-REGIONS = ['thorax', 'lumbar', 'pelvis', 'femur']
+REGIONS = os.environ.get('REGIONS', 'thorax,lumbar,pelvis,femur').split(',')
 
 def region_centres(sc, segs):
     """per body region present in the scan: the body token nearest the mean position of that region's tokens"""
@@ -67,6 +69,9 @@ def arm_main(arm, sp, out):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; return sc
     SC = [load_scan(c) for c in tr]; VS = {c: load_scan(c) for c in va}
+    import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
+    HEAD = [(j, np.flatnonzero(sc.seg == segs.index('head'))) for j, sc in enumerate(SC)] if HS else []; HEAD = [(j, h) for j, h in HEAD if len(h) >= 50]
+    if HS: log(arm, 'head share', HS, 'scans with a head', len(HEAD))
     log(arm, 'train scans', len(SC), 'val', len(VS), 'tokens', sum(len(s.idx) for s in SC))
     ck = torch.load(sp['aef'], map_location=dev, weights_only=False)
     ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
@@ -87,6 +92,8 @@ def arm_main(arm, sp, out):
             if base == sb: sched.load_state_dict(c0['sched'])
             else: log(arm, 'extending a finished run from step', base, 'to', S, '(new one-cycle schedule over the added steps)')
             last = np.array(c0.get('last', last)); s0 = c0['step'] + 1; rng = np.random.default_rng(s0); log(arm, 'resumed at step', c0['step'])
+        elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
+            fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
                                          arm=arm, d=d, layers=layers, C=64, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
@@ -143,7 +150,9 @@ def arm_main(arm, sp, out):
         else: pick = rng.integers(len(SC), size=B)
         items = []
         for j in pick:
-            sc = SC[j]; ii, ss, cc = window(sc, W, rng)
+            if HS and rng.random() < HS:
+                j, h = HEAD[rng.integers(len(HEAD))]; sc = SC[j]; ii, ss, cc = window(sc, W, rng, centre=int(h[rng.integers(len(h))]))
+            else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
             t = rng.random(len(ii)).astype(np.float32) if rng.random() < 0.5 else np.full(len(ii), rng.random(), np.float32)
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
         b = batch(items, dev); m = b['mask_i'].clone()
@@ -162,8 +171,8 @@ def arm_main(arm, sp, out):
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
-    R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / (S - s0 + 1), peak_gb=peak(),
-             loss_last500=float(np.mean(hist[-500:])), val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res)
+    R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
+             loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res)
     json.dump(R, open(os.path.join(out, 'result.json'), 'w'), indent=1); log(arm, 'DONE', json.dumps(dict(params=npar, val_loss=vhist[-1][1], final=summ['all'], s_per_step=R['s_per_step'], peak_gb=R['peak_gb'])))
 
 if __name__ == '__main__':
