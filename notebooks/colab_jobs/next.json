@@ -1,1 +1,1 @@
-{"note": "nothing queued (elf whole-body interior finished 2026-12-06: elf_body/gen_300m_40k_s0.npz)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "C2 units arm (plan-body-compartments): units autoencoder 15k steps -> codes -> 30M generator 10k steps, each stage skipped if done, 2026-12-06 (L4, A100, H100 or G4; other cards exit at once)", "job": "c2_units_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "505596b", "env": {"GPUS": "L4,A100,H100,RTX PRO 6000", "STEPS_AE": "15000"}}
