@@ -1,1 +1,1 @@
-{"note": "nothing queued (C2b staging test finished 2026-12-07: c2b_flow/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "C3 hair-and-cloth test (plan-body-compartments): codes for cov_v1 copies, control c2b_flow/30m_h0 scored on covers, 4k steps with half the windows covered with/without hint, elf x4; L4/A100/H100 only, 2026-12-07", "job": "c3_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "bcb4727", "env": {"GPUS": "L4,A100,H100", "STEPS_FT": "4000", "PAR": "2", "OUT": "c3_flow", "COV": "cov_v1"}}
