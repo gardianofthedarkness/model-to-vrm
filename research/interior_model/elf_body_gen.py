@@ -23,15 +23,16 @@ SEED = int(os.environ.get('SEED', '0')); LIMIT = int(os.environ.get('LIMIT', '0'
 tok = os.environ.get('HF_TOKEN') or __import__('vault').get('huggingface')                       # Colab: HF_TOKEN; local: the vault
 R = os.environ.get('REPO') or HfApi(token=tok).whoami()['name'] + '/totalsegmentator-ct-v201'
 dl = lambda f, **k: hf_hub_download(R, f, repo_type='dataset', token=tok, **k)
-st = json.load(open(dl('codes_t2/stats.json'))); mean, std = np.array(st['mean'], np.float32), np.array(st['std'], np.float32)
-I = json.load(open(dl('body_cache_v1/index.json'))); segs = I['segments']
+CODES = os.environ.get('CODES', 'codes_t2'); CACHE = os.environ.get('CACHE', 'body_cache_v1'); AEF = os.environ.get('AE', 't2_ae/8_set_rk8/ae.pt')
+st = json.load(open(dl(CODES + '/stats.json'))); mean, std = np.array(st['mean'], np.float32), np.array(st['std'], np.float32)
+I = json.load(open(dl(CACHE + '/index.json'))); segs = I['segments']
 dev = 'cuda'; AMP = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16       # trained in bf16; T4 (Turing) has none
 z = dict(np.load(os.path.join(ed, 'elf.npz'))); meta = json.load(open(os.path.join(ed, 'elf_meta.json')))
 sc = Scan(z, np.zeros((len(z['idx']), 64), np.float32), mean, std, dict(age=meta['age'], sex=meta['sex']), len(segs)); N = len(sc.idx)
 log('elf tokens', N, 'shell', int(sc.shell.sum()), 'skeleton tokens', len(sc.skel))
 
 # outside code: median over the outside 8 mm cells of one validation scan
-c0 = st['val'][0]; g0 = np.load(dl('codes_t2/%s.npz' % c0))['grid'].astype(np.float32); i0 = np.load(dl('body_cache_v1/%s.npz' % c0))['idx'].astype(np.int64)
+c0 = st['val'][0]; g0 = np.load(dl(CODES + '/%s.npz' % c0))['grid'].astype(np.float32); i0 = np.load(dl(CACHE + '/%s.npz' % c0))['idx'].astype(np.int64)
 inb = np.zeros(g0.shape[1:], bool); o = np.arange(2)
 for a in o:
     for b in o:
@@ -40,7 +41,7 @@ OUTC = np.median(g0[:, ~inb], 1); del g0
 
 fp = dl(CK, local_dir=ckdir); c = torch.load(fp, map_location='cpu', weights_only=False)
 d_, L_ = SIZES[ARM]; fl = BodyFlow(C=64, nseg=len(segs), d=d_, layers=L_).to(dev); fl.load_state_dict(c['state_dict']); fl.eval(); log('generator', CK, 'step', c.get('step')); del c
-ck = torch.load(dl('t2_ae/8_set_rk8/ae.pt'), map_location=dev, weights_only=False)
+ck = torch.load(dl(AEF), map_location=dev, weights_only=False)
 ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
 
 # windows
