@@ -187,6 +187,13 @@ join later as partial scans (U2) if you decide on them; nothing here waits for t
 7. **The elf.** Units of her arms and legs, viewer page (input / output / see-through), litres per new unit against
    the CT median for her size.
 
+*C4 step 1 result (2026-12-07, `limb_count.py`, `E:/interior_data/c4/limb_count.json`).* From each scan's own labels:
+the TotalSegmentator scans hold almost no limb past the knee or elbow. Femur in view in ~550 scans per side, median
+11 cm; its far end (the knee) in view in 26 / 23 scans; body continuing past it at least 10 cm in 3 / 4 scans, at
+least 30 cm in 2 / 3. Humerus in view in ~555 per side, median 5 cm; body past its far end at least 5 cm in 12 / 9
+scans, none 10 cm. So shin, foot, forearm and hand cannot be learned from this data: step 2 onwards needs the
+whole-body scans (VSD, decision D2; Healthy-Total-Body; ENHANCE.PET once its terms are read).
+
 Cost: steps 1, 3, 4 on CPU (local, a few hours); step 2 about 1-2 h on a Colab L4 (~200 scans); step 5 about 2-3 h;
 step 6 about 1.5 h per stage. Each Colab step is small (L4, a few compute units). Not done here: hands and feet beyond
 what the CT scans hold (they are rare in view), muscles per name in the limbs (units only), the long real run (C6).
