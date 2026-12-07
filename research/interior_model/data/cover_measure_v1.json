@@ -1,0 +1,35 @@
+{
+ "source": "elf (figures-archive elf_pipe/loose/loose.npz, voxelised on elf_body/elf.npz, 2 mm)",
+ "cover_litres": 23.38,
+ "core_litres": 49.61,
+ "thickness_mm_q": [
+  2.0,
+  2.8,
+  4.5,
+  8.2,
+  14.1,
+  20.5,
+  28.4,
+  37.6,
+  48.1,
+  64.9,
+  102.6
+ ],
+ "gap_mm_q": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  16.0,
+  54.0,
+  142.0
+ ],
+ "pieces_10ml": 7,
+ "reach_mm_q99": 85.5,
+ "gap_note": "per (x, z) column: air between the cover behind the body and the body, 73262 columns, 77% with no gap",
+ "cover_per_body": 0.471
+}
