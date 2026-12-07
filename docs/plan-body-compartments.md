@@ -159,6 +159,38 @@ Labels on limb scans: TotalSegmentator `appendicular_bones` (licensed; academic 
 `tissue_types`. Frames: `body_frames.py` gains forearm, hand, shin and foot segments from those bones. Pose: CT arms
 lie along the body or above the head; segment frames carry most of the pose, a T-pose check runs on the elf.
 
+*C4 build plan (2026-12-07, for review).* Today the body model's units stop at the femur and humerus: knee, shin, foot,
+elbow, forearm and hand have no segments, no bone or muscle units, and fall into "other soft" or the nearest trunk
+segment. C4 uses only data already allowed: the TotalSegmentator CC BY scans. VSD (D2), Healthy-Total-Body and NMDID
+join later as partial scans (U2) if you decide on them; nothing here waits for them.
+
+1. **Count first (CPU, local).** Per training scan, which limb parts are in view, from its own labels and body mask:
+   thigh, knee, shin, foot; upper arm, elbow, forearm, hand (a part counts when its bone reaches past the joint and the
+   body continues beyond it). Output: scans per part and side, and the elf's parts for comparison. Go/no-go per part
+   comes from these counts (shown to you), so a part with only a handful of scans is not built yet.
+2. **Distal bone labels (Colab L4, private).** TotalSegmentator `appendicular_bones` (academic key, private job) on the
+   scans that reach a distal part: tibia, fibula, patella, tarsals, metatarsals, radius, ulna, carpals, metacarpals,
+   phalanges. `tissue_types` already gives muscle and fat there. Pseudo-labels, so the weights stay non-commercial
+   (fits the project).
+3. **Frames.** `body_frames.py` gains knee, ankle, elbow and wrist joints and shin, foot, forearm and hand segments
+   from those bones, the same way as femur and humerus (cut bones reported, never guessed). Checked on 10 scans and on
+   the elf's T-pose (her arms are out sideways; CT arms are down or above the head, so this is the pose check).
+4. **Units.** New leaves and units per new segment and side: bone and muscle (shin, foot, forearm, hand); fat and
+   skin stay the shared "fat layer". The existing data-derived units fit decides merges (e.g. hand bones into one unit),
+   not by hand. New cache `body_units_v2` (CPU), trunk units unchanged.
+5. **Autoencoder.** The units AE gains the new output classes and is fine-tuned on all scans; gate (as T2): every new
+   unit's reconstruction Dice reported, old units within 0.01 of `t2u_ae`. Codes re-encoded (`codes_t2u2`, with covers).
+6. **Leg stage, then arm stage** (as C2b): from `c3_flow/30m_c50` (covers kept on in half the windows, no hint: big
+   gain, no forgetting, even though C3's 5% gate failed), 4,000 steps with windows centred on legs, 50% replay; then
+   the same for arms. Gate per stage: no earlier region drops more than 0.01 unit Dice, with several samples per window
+   so the gate is above the noise. Arms and legs run as one stage instead if their counts are small.
+7. **The elf.** Units of her arms and legs, viewer page (input / output / see-through), litres per new unit against
+   the CT median for her size.
+
+Cost: steps 1, 3, 4 on CPU (local, a few hours); step 2 about 1-2 h on a Colab L4 (~200 scans); step 5 about 2-3 h;
+step 6 about 1.5 h per stage. Each Colab step is small (L4, a few compute units). Not done here: hands and feet beyond
+what the CT scans hold (they are rare in view), muscles per name in the limbs (units only), the long real run (C6).
+
 **C5. Heads at MARROW's level inside the body model.**
 - Same 14 head compartments (C1), the head-only scans (HaN-Seg, PDDCA) added as partial scans (U2), C3's hair variants.
 - Head exposure at least MARROW's: a share of windows centred on the head so the head sees at least as many training
