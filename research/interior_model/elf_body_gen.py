@@ -5,7 +5,8 @@ from the pelvis outwards (next = the unvisited centre nearest a visited one). Ea
 noise (Euler, shared t), with the tokens earlier windows already generated given as clean (t = 1): the per-token noise
 level of diffusion forcing, as in training. Codes outside her body: the median code of outside cells of a validation
 scan. Decoded by the T2 autoencoder on the whole grid.
-env: ARM (300m), CKPT (repo path of flow.pt, t3_flow_long/300m/flow.pt), STEPS (32), W (4000), SEED (0), LIMIT (windows; smoke only)
+env: ARM (300m), CKPT (repo path of flow.pt, t3_flow_long/300m/flow.pt), HINT (1: a generator with the C3 hint input gets
+her hair/cloth share per token, elf_body/elf_hint.npy; 0: zeros), STEPS (32), W (4000), SEED (0), LIMIT (windows; smoke only)
 args: <elf_body dir> <checkpoint dir on a large disk>
 Writes <elf_body dir>/gen_<tag>.npz: pred (leaf per 2 mm voxel), codes (N, 64), window order and centres."""
 import os, sys, json, time, numpy as np, torch
@@ -40,7 +41,11 @@ for a in o:
 OUTC = np.median(g0[:, ~inb], 1); del g0
 
 fp = dl(CK, local_dir=ckdir); c = torch.load(fp, map_location='cpu', weights_only=False)
-d_, L_ = SIZES[ARM]; fl = BodyFlow(C=64, nseg=len(segs), d=d_, layers=L_).to(dev); fl.load_state_dict(c['state_dict']); fl.eval(); log('generator', CK, 'step', c.get('step')); del c
+FD = c['state_dict']['fin.0.weight'].shape[1]
+if FD == 66:                                                                                    # C3 hint input
+    hint = np.load(dl('elf_body/elf_hint.npy')) if os.environ.get('HINT', '1') == '1' else np.zeros(N, np.float32)
+    sc.feat = np.c_[sc.feat, hint].astype(np.float32); log('hint input', 'on' if hint.any() else 'zero', 'tokens with hint', int((hint > 0).sum()))
+d_, L_ = SIZES[ARM]; fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d_, layers=L_).to(dev); fl.load_state_dict(c['state_dict']); fl.eval(); log('generator', CK, 'step', c.get('step')); del c
 ck = torch.load(dl(AEF), map_location=dev, weights_only=False)
 ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
 
