@@ -69,6 +69,25 @@ Rules: intensity pieces and every piece under one token join the unit holding mo
 (new autoencoder on compartments, as MARROW-VAE-S1) against the current leaf target cut to compartments. Scored on
 compartment Dice and pieces per unit on the 57 validation scans, and on the elf by eye. About 2-3 h L4, ~6 units.
 
+**C2 result (2026-12-06, Colab L4, ~13 units).** Units autoencoder (`t2u_ae`, T2's recipe on `body_units_v1`, 15k
+steps): Dice 0.984. Both generators 30M, 10k steps, same 1,074 training scans; scored as units on G3's 117 final
+windows (`c2/score.json`), units arm after the labeller's sub-token piece rule:
+
+| | unit Dice | pieces per unit | pieces (117 windows) | stray share |
+|---|---|---|---|---|
+| ceiling, units autoencoder (raw) | 0.914 | 33.7 | 971 | 0.049 |
+| ceiling, leaf autoencoder cut to units | 0.902 | 16.3 | 375 | 0.046 |
+| **units arm** (+ piece rule) | **0.416** | **19.6** | **596** | 0.045 |
+| leaf arm cut to units | 0.385 | 28.7 | 791 | 0.040 |
+| units arm, raw | 0.414 | 67.0 | 2,397 | 0.056 |
+
+Units win in every region (femur 0.496 vs 0.462, pelvis 0.485 vs 0.453, lumbar 0.417 vs 0.384, thorax 0.346 vs
+0.319) with about a quarter fewer pieces. The elf (`viewer/elf_units_meshes.py`): 2,585 pieces as units vs 4,583 for
+the leaf arm cut the same way. Lungs 52 + 30 pieces vs 132 + 175, femurs 14 + 6 vs 90 + 102, heart 10 vs 81, liver 23
+vs 62; bone confetti down the legs mostly gone. Still left: other soft (668 pieces), the fat layer (510), the rib
+cage (91, as before), and tissue in her hair and cloth panels (C3). The raw units arm is noisier than its ceiling, so
+the piece rule stays part of decoding. Decision: units are the target from C2b on.
+
 **C3. Hair and cloth on the body shell.** MARROW's NH augmentation (inflated hair shells, cloth shells, cloth mask)
 extended to the body: hair down the back, skirts, drapes and hanging panels, sleeves, as variants per training scan.
 Cloth simulated on CT bodies later (plan v8 14.14). Checked by the elf: no tissue in her hair or panels.
