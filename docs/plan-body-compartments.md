@@ -92,6 +92,40 @@ the piece rule stays part of decoding. Decision: units are the target from C2b o
 extended to the body: hair down the back, skirts, drapes and hanging panels, sleeves, as variants per training scan.
 Cloth simulated on CT bodies later (plan v8 14.14). Checked by the elf: no tissue in her hair or panels.
 
+*C3 build plan (2026-12-07, for review).* Today the body model has only ever seen bare CT skin, and the elf's hair and
+loose cloth enter as body (`elf_body.py`), so it fills them with tissue.
+
+1. **Covers per training scan (CPU).** A cover is extra shell outside the skin whose target stays *outside*; the labels
+   never change. It is placed with the scan's own segment frames (B0), so it hangs the same way on every body:
+   - hair: scalp cap, long hair down the back, side locks, tails hanging from the head frame;
+   - cloth: skirts and dresses from the waist or hips, loose sleeves and trouser legs (a tube with an air gap), capes
+     and hanging panels from shoulders or waist, and thin skin-tight layers (one voxel, the swimsuit case: marked as
+     cover but with body directly under it);
+   - the elf's own cover (`covers/`, P4), laid on mirrored, as one more kind.
+   Sizes (thickness, gap, length, flare) come from measuring the loose parts of the characters we have (the elf's mask
+   from the figures archive, plus the other generated characters with a loose mask), not set by hand. Nothing is added
+   outside the scanner's view. Two covered copies per training scan and one fixed copy per validation scan, stored as
+   extra token sets (idx, shell features, a cover-share feature) beside `body_units_v1`. The new cells' codes come from
+   the units autoencoder (`t2u_ae/8_set_rk8`), as for every other token.
+2. **Input hint.** One new input number per token: the share of the cell's outer surface that is hair or cloth, as in
+   `prep_v3.py` (a character gives it from its loose mask). Dropped to zero in half the covered windows, so the model
+   also works for a character without a mask. The new input weights start at zero, so fine-tuning starts exactly from
+   `t3u_flow/30m`.
+3. **Test on an L4 (as C2b):** from `t3u_flow/30m`, 4,000 more steps, half the windows covered. Two arms: covers with
+   the hint, covers without it. Control: C2b's plain arm (`c2b_flow/30m_h0`), already trained and scored, so not rerun.
+4. **Scoring and gates.**
+   - Plain validation scans: unit Dice within 0.01 of the control (the forgetting gate).
+   - Covered validation scans: share of cover predicted as tissue under 5%, and unit Dice of the body under the cover
+     within 0.01 of the same scans uncovered.
+   - The elf: tissue litres inside her hair and loose cloth, before and after, and the viewer page with both models
+     (input / output / see-through).
+5. **After a pass:** covers stay on (about half the windows) for every later stage, C5's heads included; cloth
+   simulation (14.14) replaces the hand-shaped cloth kinds later.
+
+Cost: covers on one HF CPU job (about an hour on 16 cores, about $1) or locally overnight; the test about 1.5 hours on
+a Colab L4 (2 arms in parallel plus scoring), a few compute units. Not done here: posed bodies (C4), and arms and legs
+under sleeves beyond what the scans hold.
+
 **C4. Limbs.** Data (details in `body-data-census.md` and `limb-data-research.md`):
 
 | source | coverage | count | licence / access | status |
