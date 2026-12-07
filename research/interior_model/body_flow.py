@@ -90,7 +90,7 @@ def batch(items, dev):
     """items: list of (scan, interior idx, shell idx, centre, z0, t) -> padded tensors"""
     B = len(items); N = max(len(i[1]) for i in items); M = max(max(len(i[2]) for i in items), 1); K = max(max(len(i[0].skel) for i in items), 1)
     C = items[0][0].z1.shape[1]
-    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), t=(B, N), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, 65), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
+    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), t=(B, N), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
     for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
     for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K)).items(): out[k] = np.zeros(s, bool)
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):

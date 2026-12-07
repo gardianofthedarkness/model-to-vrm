@@ -10,6 +10,11 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   p = without the lower-body-only scans (partial-data gate: other regions must not drop when they are added)
   h<N> = staging (C2b of plan-body-compartments): N% of the windows centred on a random head token of a scan holding a
         head, the rest drawn as usual (replay); with INIT_FROM it fine-tunes an earlier stage
+  c<N> = covers (C3): N% of the windows drawn from a covered copy of the scan (COV: c3_prep_job.py), hair and cloth
+        over the skin whose target is outside; final scoring also on the validation scans' covered copies (Dice, and
+        the share of cover voxels decoded as tissue)
+  k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
+        windows and, at random, in half the covered ones. A checkpoint without it gets a zero column (same output)
 Every arm: same training scans (all training scans minus D5 held-out), windows of W tokens, B windows per step, steps,
 seed. Every EVAL steps: held-out velocity loss on fixed validation windows (fixed noise and t), and sampled windows
 from noise on validation scans, decoded by the autoencoder and scored per structure against the truth, with the
@@ -20,7 +25,7 @@ Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; re
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -64,12 +69,30 @@ def arm_main(arm, sp, out):
         nt = np.bincount(t, minlength=NT); npd = np.bincount(p, minlength=NT); tp = np.bincount(t[t == p], minlength=NT)
         return [round(float(2 * tp[c] / (nt[c] + npd[c])), 4) for c in np.flatnonzero(nt >= 10)]
     mean, std = np.array(st['mean'], np.float32), np.array(st['std'], np.float32)
+    import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
+    CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
     def load_scan(c):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
-        sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; return sc
+        sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; return fit_feat(sc)
+    def fit_feat(sc):
+        if HINT and sc.feat.shape[1] == 65: sc.feat = np.c_[sc.feat, np.zeros(len(sc.feat), np.float32)]
+        if not HINT and sc.feat.shape[1] == 66: sc.feat = np.ascontiguousarray(sc.feat[:, :65])
+        return sc
+    COV = sp.get('cov')
+    def load_copies(c):
+        """covered copies of scan c (c3_prep_job.py): Scan objects with their own codes (tok)"""
+        out = []; k = 0
+        while COV and os.path.exists(os.path.join(COV, '%s~c%d.npz' % (c, k))):
+            z = np.load(os.path.join(COV, '%s~c%d.npz' % (c, k)))
+            sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, z['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = np.zeros(len(sc.idx), bool)
+            sc.name = '%s~c%d' % (c, k); out.append(fit_feat(sc)); k += 1
+        return out
     SC = [load_scan(c) for c in tr]; VS = {c: load_scan(c) for c in va}
-    import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
+    CP = [load_copies(c) for c in tr] if CS else [[] for _ in tr]
+    VC = {c: v[0] for c in va for v in [load_copies(c)] if v} if COV else {}
+    if CS: log(arm, 'cover share', CS, 'hint', HINT, 'train scans with copies', sum(1 for v in CP if v), 'copies', sum(map(len, CP)))
+    if COV: log(arm, 'covered validation copies', len(VC))
     HEAD = [(j, np.flatnonzero(sc.seg == segs.index('head'))) for j, sc in enumerate(SC)] if HS else []; HEAD = [(j, h) for j, h in HEAD if len(h) >= 50]
     if HS: log(arm, 'head share', HS, 'scans with a head', len(HEAD))
     log(arm, 'train scans', len(SC), 'val', len(VS), 'tokens', sum(len(s.idx) for s in SC))
@@ -78,9 +101,15 @@ def arm_main(arm, sp, out):
     for p_ in ae.parameters(): p_.requires_grad_(False)
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
-    fl = BodyFlow(C=64, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
+    if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
+        w = c0['state_dict']['fin.0.weight']; c0['state_dict']['fin.0.weight'] = torch.cat([w, torch.zeros(w.shape[0], FD - w.shape[1], dtype=w.dtype, device=w.device)], 1)
+        pi = [n for n, _ in fl.named_parameters()].index('fin.0.weight'); stt = c0.get('opt', {}).get('state', {}).get(pi)
+        if stt:
+            for q in ('exp_avg', 'exp_avg_sq'): stt[q] = torch.cat([stt[q], torch.zeros(stt[q].shape[0], FD - stt[q].shape[1], dtype=stt[q].dtype, device=stt[q].device)], 1)
+        log(arm, 'hint input added to the checkpoint (zero column)')
     base = 0                                                                              # extension: a finished run's checkpoint (its schedule spent) continues with the same one-cycle schedule over the added steps
     sb = c0.get('sched_base', 0) if c0 is not None else 0
     if c0 is not None and 'opt' in c0 and c0['step'] < S: base = sb if c0['sched']['total_steps'] + sb > c0['step'] else c0['step']
@@ -95,7 +124,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -116,12 +145,22 @@ def arm_main(arm, sp, out):
                 with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
                 z = z + v / steps
         return z * std + mean
-    def sample_eval(scans, keep=False):
-        """sampled windows per region, decoded in the window's box; Dice per leaf vs truth, autoencoder decoding as ceiling"""
+    OUTL = int(lot[I['outside']])
+    def sample_eval(scans, keep=False, cov=False, hint=True):
+        """sampled windows per region, decoded in the window's box; Dice per leaf vs truth, autoencoder decoding as ceiling.
+        cov: on the scans' covered copies (extended grid), plus the share of cover voxels decoded as tissue; hint=False
+        zeroes the hint (a character without a loose-part mask)"""
         fl.eval(); res = {}; kept = {}; srng = np.random.default_rng(2)
         for c in scans:
-            sc = VS[c]; nodes = np.load(os.path.join(cdir, c + '.npz'))['nodes'];   # stored type; only the window crop is cast below
-            grid = np.load(os.path.join(kdir, c + '.npz'))['grid'].astype(np.float32)
+            cover = None
+            if cov:
+                from body_covers import extend
+                z = np.load(os.path.join(COV, VC[c].name + '.npz')); sc = VC[c] if hint or not HINT else no_hint(VC[c])
+                nodes = extend(np.load(os.path.join(cdir, c + '.npz'))['nodes'], I['outside'], NONE, z['pad']); grid = z['grid'].astype(np.float32)
+                cover = np.unpackbits(z['cover'])[:np.prod(z['shape'])].reshape(z['shape']).astype(bool)
+            else:
+                sc = VS[c]; nodes = np.load(os.path.join(cdir, c + '.npz'))['nodes'];   # stored type; only the window crop is cast below
+                grid = np.load(os.path.join(kdir, c + '.npz'))['grid'].astype(np.float32)
             for r, ce in region_centres(sc, segs).items():
                 ii, ss, cc = window(sc, W, srng, centre=ce); zs = sample(sc, ii, ss, cc, srng, E('SAMPLE_STEPS', 32))
                 idx = sc.idx[ii].astype(np.int64); lo = idx.min(0); hi = idx.max(0) + 1
@@ -133,6 +172,8 @@ def arm_main(arm, sp, out):
                 tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
                 sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
                 res['%s|%s' % (c, r)] = dict(tokens=len(ii), coarse=coarse(pg, tg), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+                if cover is not None:
+                    cw = cover[vbox] & win; res['%s|%s' % (c, r)].update(cover_vox=int(cw.sum()), cover_tissue=int((pg[cw] != OUTL).sum()), cover_tissue_ae=int((pr[cw] != OUTL).sum()))
                 if keep: kept['%s|%s' % (c, r)] = np.c_[sc.idx[ii], zs].astype(np.float16)
         fl.train()
         def agg(keys):
@@ -141,7 +182,13 @@ def arm_main(arm, sp, out):
                         set_acc=float(np.mean([res[k]['set_acc'] for k in keys])) if keys else None)
         summ = dict(all=agg(list(res)), **{r: agg([k for k in res if k.endswith('|' + r)]) for r in REGIONS})
         if res and any(res[k].get('coarse') for k in res): summ['all']['dice_coarse'] = float(np.mean([v for k in res for v in res[k]['coarse']]))
+        if cov:
+            n = sum(v.get('cover_vox', 0) for v in res.values())
+            summ['all'].update(cover_ml=n * 8e-3, cover_tissue_share=sum(v.get('cover_tissue', 0) for v in res.values()) / max(n, 1), cover_tissue_share_ae=sum(v.get('cover_tissue_ae', 0) for v in res.values()) / max(n, 1))
         return res, summ, kept
+    class no_hint:
+        """a covered copy seen without the hint (a character with no loose-part mask)"""
+        def __init__(s, sc): s.__dict__.update(sc.__dict__); s.feat = sc.feat.copy(); s.feat[:, -1] = 0
     NSV = va[:: max(1, len(va) // E('NSV', 8))][:E('NSV', 8)]
     tt = time.time()
     if dev == 'cuda': torch.cuda.reset_peak_memory_stats()
@@ -152,6 +199,10 @@ def arm_main(arm, sp, out):
         for j in pick:
             if HS and rng.random() < HS:
                 j, h = HEAD[rng.integers(len(HEAD))]; sc = SC[j]; ii, ss, cc = window(sc, W, rng, centre=int(h[rng.integers(len(h))]))
+            elif CS and CP[j] and rng.random() < CS:
+                sc = CP[j][rng.integers(len(CP[j]))]
+                if HINT and rng.random() < 0.5: sc = no_hint(sc)
+                ii, ss, cc = window(sc, W, rng)
             else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
             t = rng.random(len(ii)).astype(np.float32) if rng.random() < 0.5 else np.full(len(ii), rng.random(), np.float32)
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
@@ -171,8 +222,13 @@ def arm_main(arm, sp, out):
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
+    cv = [c for c in va[:E('NFINAL', len(va))] if c in VC]; EXTRA = {}
+    for nm, h in ([('cov', True), ('cov_nohint', False)] if HINT else [('cov', True)]) if cv else []:
+        r_, s_, _ = sample_eval(cv, cov=True, hint=h); EXTRA['final_' + nm] = s_; EXTRA['windows_' + nm] = r_
+        log(arm, nm, 'Dice %.3f | cover decoded as tissue %.3f (autoencoder %.3f) on %.1f L cover' % (s_['all']['dice'] or 0, s_['all']['cover_tissue_share'], s_['all']['cover_tissue_share_ae'], s_['all']['cover_ml'] / 1000))
+    if cv: _, EXTRA['final_plain_same_scans'], _ = sample_eval(cv)
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
-             loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res)
+             loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res, **EXTRA)
     json.dump(R, open(os.path.join(out, 'result.json'), 'w'), indent=1); log(arm, 'DONE', json.dumps(dict(params=npar, val_loss=vhist[-1][1], final=summ['all'], s_per_step=R['s_per_step'], peak_gb=R['peak_gb'])))
 
 if __name__ == '__main__':
@@ -183,7 +239,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):
@@ -192,13 +248,14 @@ if __name__ == '__main__':
     if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', '')
     else:
         from huggingface_hub import snapshot_download, hf_hub_download
-        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'], max_workers=16)
+        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []), max_workers=16)
         cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES); aef = hf_hub_download(repo, E('AE', 't2_ae/8_set_rk8/ae.pt'), repo_type='dataset')
     st = json.load(open(os.path.join(kdir, 'stats.json')))
     tr, va = st['train'], st['val']
     if E('NTRAIN', 0): tr = tr[:E('NTRAIN', 0)]
     if E('NVAL', 0): va = va[:E('NVAL', 0)]
-    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
+    covd = (E('LOCAL_COV', '') if LOCAL else os.path.join(root, os.environ['COV'])) if os.environ.get('COV') else None
+    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     arms = E('ARMS', '30m,30m:f,30m:w,30m:p,100m,300m').split(','); log('train', len(tr), 'val', len(va), 'arms', arms)
     done = set(); fl_ = []
     if repo and not LOCAL:
