@@ -1,1 +1,1 @@
-{"note": "nothing queued (C3 hair-and-cloth test finished 2026-12-07: c3_flow/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "Elf seeds test: C3 no-hint model sampled with seeds 1-7 and once with 128 flow steps, to see if the confetti is sampling noise; L4/A100/H100/T4, 2026-12-07", "job": "elf_seeds_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "2fb53eb", "env": {"GPUS": "L4,A100,H100,T4", "TAG": "c3n", "SEEDS": "1-7", "BIGSTEPS": "128"}}
