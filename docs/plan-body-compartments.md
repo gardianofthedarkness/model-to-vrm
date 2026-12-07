@@ -137,6 +137,27 @@ Two conditions:
 **C2b. Staging test (Colab L4, ~3-4 h, under 10 units).** 30M, trunk then head: fine-tune without replay vs with
 replay, against one mixed run over trunk and head. Measures forgetting before the long run is committed.
 
+**C2b result (2026-12-07, Colab L4).** Stage 1 = C2's units 30M (10k steps, usual window mix). Stage 2 = 4,000 more
+steps from it, four ways; `jobs/c2b_job.py`, results in `c2b_flow/`. Unit Dice on all 57 validation scans, sampled
+windows per region (13 head windows):
+
+| | head | thorax | lumbar | pelvis | femur |
+|---|---|---|---|---|---|
+| stage 1 | 0.417 | 0.403 | 0.461 | 0.528 | 0.541 |
+| head only, no replay (h100) | **0.517** | 0.334 | 0.266 | 0.320 | 0.326 |
+| 75% head, 25% replay (h75) | 0.500 | 0.417 | 0.449 | 0.508 | 0.518 |
+| 50% head, 50% replay (h50) | 0.483 | 0.421 | 0.476 | 0.531 | 0.542 |
+| usual mix, no head stage (h0, control) | 0.441 | 0.418 | 0.472 | 0.545 | 0.553 |
+
+- Without replay the trunk collapses within 4,000 steps (lumbar -0.21): staging needs replay.
+- Against the control, h75 loses 0.02-0.04 on lumbar, pelvis and femur (fails the 0.01 gate); h50 loses 0.014 on
+  pelvis and 0.011 on femur (just over the gate, at the noise of one sample per window) and keeps thorax and lumbar.
+- Head gain grows with head share: +0.04 (h50) to +0.06 (h75) over the control; per head unit h75 lifts neck muscle
+  0.45 -> 0.69, spinal cord 0.39 -> 0.50, skull 0.60 -> 0.66, brain 0.84 -> 0.87.
+- So the gate sets replay at about half or a little more; the head gain then has to come from more head steps (and
+  C5's head data), not from a bigger head share. Next region stages start at 50% replay and the gate is checked per
+  stage, with several samples per window so a 0.01 gate is above the noise.
+
 ## Decisions needed
 
 - D2: post-mortem CT (VSDFullBody, later possibly NMDID) for limbs, yes or no.
