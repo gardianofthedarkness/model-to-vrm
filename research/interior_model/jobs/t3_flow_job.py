@@ -18,6 +18,9 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   d = decoded-label loss: the predicted clean codes of two 4x4x4-token crops per window go through the frozen decoder
         and are scored on the true units (the autoencoder's set loss); weight set at the first step so the term starts
         as large as the flow loss; implies n
+  b = body coordinates (plan-em-body-coordinates E1): every token's position input is its place in the template body
+        (body_coords.py, data/body_template_v1.json) instead of its offset from the window centre; skeleton tokens carry
+        their template frame
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -79,7 +82,17 @@ def arm_main(arm, sp, out):
     import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
     CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
-    AL, DL = 'a' in flags, 'd' in flags; NEWOPT = 'n' in flags or AL or DL
+    AL, DL, BC = 'a' in flags, 'd' in flags, 'b' in flags; NEWOPT = 'n' in flags or AL or DL or BC
+    if BC:
+        from body_coords import BodyCoords
+        BCO = BodyCoords(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json') if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json')) else os.path.join(os.environ.get('CODE_DIR', '.'), 'data', 'body_template_v1.json'))
+    def with_body(sc):
+        """body coordinates (m) for every token; tokens without a placed segment get the scan's median body coordinate"""
+        if not BC: return sc
+        seg = np.where(sc.seg >= len(segs), -1, sc.seg); bc = BCO(seg, sc.segpos) / 100.0; bad = ~np.isfinite(bc).all(1)
+        if bad.any(): bc[bad] = np.nanmedian(bc[~bad], 0) if (~bad).any() else 0.0
+        sc.pos_b = bc.astype(np.float32); k = sc.skel[:, 0].astype(np.int64)
+        sc.skel_b = np.c_[BCO.pos[k] / 10.0, BCO.ax[k].reshape(len(k), 9)].astype(np.float32); return sc
     ck = torch.load(sp['aef'], map_location=dev, weights_only=False)
     ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
     for p_ in ae.parameters(): p_.requires_grad_(False)
@@ -87,7 +100,7 @@ def arm_main(arm, sp, out):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
-        return fit_feat(sc)
+        return with_body(fit_feat(sc))
     def fit_feat(sc):
         if HINT and sc.feat.shape[1] == 65: sc.feat = np.c_[sc.feat, np.zeros(len(sc.feat), np.float32)]
         if not HINT and sc.feat.shape[1] == 66: sc.feat = np.ascontiguousarray(sc.feat[:, :65])
@@ -111,6 +124,7 @@ def arm_main(arm, sp, out):
     HEAD = [(j, np.flatnonzero(sc.seg == segs.index('head'))) for j, sc in enumerate(SC)] if HS else []; HEAD = [(j, h) for j, h in HEAD if len(h) >= 50]
     if HS: log(arm, 'head share', HS, 'scans with a head', len(HEAD))
     log(arm, 'train scans', len(SC), 'val', len(VS), 'tokens', sum(len(s.idx) for s in SC))
+    if BC: q = np.concatenate([s_.pos_b for s_ in SC[:50]]); log(arm, 'body coordinates (m) range', q.min(0).round(2).tolist(), q.max(0).round(2).tolist())
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
     fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
@@ -296,7 +310,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):

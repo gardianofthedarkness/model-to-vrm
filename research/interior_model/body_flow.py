@@ -104,10 +104,11 @@ def batch(items, dev):
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):
         n, m, k = len(ii), len(ss), len(sc.skel); z1 = sc.z1[ii]
         out['zt'][b, :n] = (1 - t[:, None]) * z0 + t[:, None] * z1; out['v'][b, :n] = z1 - z0; out['t'][b, :n] = t
-        out['pos'][b, :n] = sc.cen[ii] - c; out['seg'][b, :n] = sc.seg[ii]; out['segpos'][b, :n] = sc.segpos[ii] / 10.0; out['mask_i'][b, :n] = True
-        out['sfeat'][b, :m] = sc.feat[ss]; out['spos'][b, :m] = sc.cen[ss] - c; out['sseg'][b, :m] = sc.seg[ss]; out['ssegpos'][b, :m] = sc.segpos[ss] / 10.0; out['mask_s'][b, :m] = True
+        po = getattr(sc, 'pos_b', None)                                                  # body coordinates (E1 of plan-em-body-coordinates), else offsets from the window centre
+        out['pos'][b, :n] = po[ii] if po is not None else sc.cen[ii] - c; out['seg'][b, :n] = sc.seg[ii]; out['segpos'][b, :n] = sc.segpos[ii] / 10.0; out['mask_i'][b, :n] = True
+        out['sfeat'][b, :m] = sc.feat[ss]; out['spos'][b, :m] = po[ss] if po is not None else sc.cen[ss] - c; out['sseg'][b, :m] = sc.seg[ss]; out['ssegpos'][b, :m] = sc.segpos[ss] / 10.0; out['mask_s'][b, :m] = True
         if k:
-            out['skel'][b, :k] = np.c_[sc.skel[:, 1:4] - c * 10.0, sc.skel[:, 4:]]; out['kseg'][b, :k] = sc.skel[:, 0].astype(np.int64); out['mask_k'][b, :k] = True
+            out['skel'][b, :k] = sc.skel_b if getattr(sc, 'skel_b', None) is not None else np.c_[sc.skel[:, 1:4] - c * 10.0, sc.skel[:, 4:]]; out['kseg'][b, :k] = sc.skel[:, 0].astype(np.int64); out['mask_k'][b, :k] = True
         out['src'][b] = sc.src; out['age'][b] = sc.age; out['sex'][b] = sc.sex
     for b in range(B):                                                                   # padding positions of the segment ids
         out['seg'][b, ~out['mask_i'][b]] = 0; out['sseg'][b, ~out['mask_s'][b]] = 0
