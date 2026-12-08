@@ -61,3 +61,30 @@ generated region's Dice and body extent against the truth, and the visible part 
 
 Whole bodies in one sequence (~18k tokens: after E3 if it helps), shape-only priors for the missing skin, the
 covers (C3) and limbs (C4) on top of this (they join once the recipe is fixed).
+
+## E1b + E2 result (2026-12-08)
+
+Three 30M arms trained from scratch side by side, 14k steps each, on the same data and seeds (Colab, `e1b_flow/`):
+the control on scanner positions (`30m:x`), body coordinates as the position input (`30m:b`, E1), and body
+coordinates plus masked completion windows (`30m:bm`, E2). Scored on 130 validation windows (26 scans × 5 regions).
+
+| arm | Dice | pieces per window | held-out flow loss | completion: hidden-part Dice | completion: body extent IoU |
+|---|---|---|---|---|---|
+| truth | – | 372 | – | – | – |
+| autoencoder (ceiling) | 0.981 | 978 | – | 0.979 | 0.999 |
+| control (`x`) | 0.479 | 2,080 | 0.406 | 0.372 | 0.639 |
+| body coordinates (`b`) | 0.475 | 2,079 | 0.402 | 0.330 | 0.637 |
+| body coordinates + completion (`bm`) | 0.458 | 2,416 | 0.431 | **0.456** | **0.896** |
+
+- **E1, body coordinates: no effect.** Dice, pieces and loss match the control in every region (head, thorax, lumbar,
+  pelvis, femur within ±0.015). The scanner position was not what the model lacked; dropped as a confetti fix. Kept
+  as the frame for completion (EM needs a shared body frame to say where a missing region goes).
+- **E2, completion: gate passed.** With one side of a cut hidden (no shell), the models trained only on full windows
+  cannot tell where the body ends (extent IoU 0.64: they fill the outside with tissue or stop short); the masked
+  model continues the body to 0.90 and its tissue to Dice 0.456, close to its full-shell Dice. So the model can
+  outpaint past a cut, which the EM step needs.
+- **Its price:** on ordinary full-shell windows the masked model is a little worse (Dice −0.02, pieces +16%, loss
+  +0.025), as half of its windows were masked and it saw fewer plain ones in the same 14k steps.
+- **The confetti is untouched by both.** Every arm sits at 2,100–2,400 pieces per window against 372 in the truth and
+  978 for the autoencoder (slice pictures: `E:/interior_data/e1b/pics/`, coronal slices of two validation windows).
+  Neither the position input nor completion training makes neighbouring tokens agree.

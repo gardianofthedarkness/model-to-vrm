@@ -252,7 +252,7 @@ windows per region (13 head windows):
 
 ## Decisions needed
 
-- D2: post-mortem CT (VSDFullBody, later possibly NMDID) for limbs, yes or no.
+- ~~D2~~ decided 2026-12-07: **yes**, post-mortem CT (VSDFullBody) is used for the limbs (adults only).
 - HaN-Seg (CC BY-ND): private training only, or left out.
 - Healthy-Total-Body CTs: you request NIH controlled access (I can prepare the text).
 - NMDID: whether to write to them about trained models under their DUA (you send it).
