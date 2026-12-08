@@ -21,6 +21,10 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   b = body coordinates (plan-em-body-coordinates E1): every token's position input is its place in the template body
         (body_coords.py, data/body_template_v1.json) instead of its offset from the window centre; skeleton tokens carry
         their template frame
+  m = completion (E2): half the windows are cut across the body's long axis and one side hidden (body_mask.py): no
+        shell there, and the outside cells next to the hidden body join the cells to generate, so the model learns
+        to continue a body past a cut, extent included; in those windows the visible tokens are clean (t = 1) half the
+        time, as when completing. With MASKEVAL=1 every arm also gets the completion test on the validation scans
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -82,7 +86,8 @@ def arm_main(arm, sp, out):
     import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
     CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
-    AL, DL, BC = 'a' in flags, 'd' in flags, 'b' in flags; NEWOPT = 'n' in flags or AL or DL or BC
+    AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; NEWOPT = 'n' in flags or AL or DL or BC or MK
+    BCO = None
     if BC:
         from body_coords import BodyCoords
         BCO = BodyCoords(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json') if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json')) else os.path.join(os.environ.get('CODE_DIR', '.'), 'data', 'body_template_v1.json'))
@@ -149,6 +154,15 @@ def arm_main(arm, sp, out):
             if len(NODES) >= 48: NODES.pop(next(iter(NODES)))
             NODES[sc.case] = np.load(os.path.join(cdir, sc.case + '.npz'))['nodes']
         return NODES[sc.case]
+    GRIDS = {}
+    def grid_of(sc):
+        if sc.case not in GRIDS:
+            if len(GRIDS) >= 24: GRIDS.pop(next(iter(GRIDS)))
+            GRIDS[sc.case] = np.load(os.path.join(kdir, sc.case + '.npz'))['grid'].astype(np.float32)
+        return GRIDS[sc.case]
+    import body_mask
+    def masked(sc, ii, ss, cc, rng):
+        return body_mask.make(sc, ii, ss, cc, rng, grid_of(sc), nodes_of(sc), I['outside'], mean, std, BCO, segs)
     def crops(sc, ii, rng, n=2, tries=24):
         """corners of 4x4x4-token blocks lying wholly inside the window: (corner, local indices in x, y, z order)"""
         P_ = sc.idx[ii]; key = {tuple(p): q for q, p in enumerate(P_.tolist())}; got = []; o = [(a, b, c) for a in range(4) for b in range(4) for c in range(4)]
@@ -238,6 +252,41 @@ def arm_main(arm, sp, out):
             n = sum(v.get('cover_vox', 0) for v in res.values())
             summ['all'].update(cover_ml=n * 8e-3, cover_tissue_share=sum(v.get('cover_tissue', 0) for v in res.values()) / max(n, 1), cover_tissue_share_ae=sum(v.get('cover_tissue_ae', 0) for v in res.values()) / max(n, 1))
         return res, summ, kept
+    def mask_eval(scans):
+        """completion test: each validation window cut and one side hidden (fixed draws); the visible tokens held at their
+        true codes, the hidden ones generated; scored on the hidden cells: unit Dice of the body, and body-or-outside
+        agreement (extent IoU), against the autoencoder decoding the true codes of the same cells"""
+        fl.eval(); mr = np.random.default_rng(3); out = {}
+        for c in scans:
+            sc = VS[c]
+            for r, ce in region_centres(sc, segs).items():
+                ii, ss, cc = window(sc, W, mr, centre=ce); m_ = masked(sc, ii, ss, cc, mr)
+                if m_ is None: continue
+                v, ii2, ss2, hid = m_; z = mr.standard_normal((len(ii2), 64)).astype(np.float32); z[~hid] = v.z1[ii2][~hid]
+                with torch.no_grad():
+                    for k in range(E('SAMPLE_STEPS', 32)):
+                        t = np.where(hid, k / E('SAMPLE_STEPS', 32), 1.0).astype(np.float32)
+                        b = batch([(v, ii2, ss2, cc, z, t)], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): vv = fl(b).float()[0].cpu().numpy()
+                        z = np.where(hid[:, None], z + vv / E('SAMPLE_STEPS', 32), z)
+                grid = grid_of(sc); idx = v.idx[ii2]; lo = idx.min(0); hi = idx.max(0) + 1
+                box = tuple(slice(2 * a, 2 * b_) for a, b_ in zip(lo, hi)); vbox = tuple(slice(8 * a, 8 * b_) for a, b_ in zip(lo, hi))
+                g = grid.copy(); ungroup_into(g, idx[hid], z[hid] * std + mean)
+                pg = decode_grid(ae, torch.tensor(g[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64); pr = decode_grid(ae, torch.tensor(grid[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
+                hm = np.zeros(pg.shape, bool)
+                for a in idx[hid] - lo: hm[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
+                tn = nodes_of(sc)[vbox].astype(np.int64)[:pg.shape[0], :pg.shape[1], :pg.shape[2]]; known = hm & (tn != NONE)
+                tl = np.where(known, lot[np.minimum(tn, NT - 1)], -1); tb = known & (tl != OUTL) & (tl >= 0)
+                def sc_(p):
+                    pb = known & (p != OUTL); iou = float((pb & tb).sum() / max((pb | tb).sum(), 1)); ds = []
+                    for u in np.unique(tl[tb]):
+                        tt = tb & (tl == u)
+                        if tt.sum() >= 10: ds.append(2 * (tt & (p == u)).sum() / (tt.sum() + ((p == u) & known).sum()))
+                    return [round(float(np.mean(ds)), 4) if ds else None, round(iou, 4)]
+                out['%s|%s' % (c, r)] = dict(hidden_tokens=int(hid.sum()), added_outside=int(len(ii2) - len(ii)), gen=sc_(pg), ae=sc_(pr))
+        fl.train(); vals = [v for v in out.values() if v['gen'][0] is not None]
+        return out, dict(n=len(vals), dice=float(np.mean([v['gen'][0] for v in vals])) if vals else None, extent_iou=float(np.mean([v['gen'][1] for v in vals])) if vals else None,
+                         dice_ae=float(np.mean([v['ae'][0] for v in vals])) if vals else None, extent_iou_ae=float(np.mean([v['ae'][1] for v in vals])) if vals else None)
     class no_hint:
         """a covered copy seen without the hint (a character with no loose-part mask)"""
         def __init__(s, sc): s.__dict__.update(sc.__dict__); s.feat = sc.feat.copy(); s.feat[:, -1] = 0
@@ -256,7 +305,12 @@ def arm_main(arm, sp, out):
                 if HINT and rng.random() < 0.5: sc = no_hint(sc)
                 ii, ss, cc = window(sc, W, rng)
             else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
+            hid = None
+            if MK and rng.random() < 0.5:
+                r_ = masked(sc, ii, ss, cc, rng)
+                if r_ is not None: sc, ii, ss, hid = r_
             t = rng.random(len(ii)).astype(np.float32) if rng.random() < 0.5 else np.full(len(ii), rng.random(), np.float32)
+            if hid is not None and rng.random() < 0.5: t[~hid] = 1.0                    # completing: the visible side is known
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
         b = batch(items, dev); m = b['mask_i'].clone()
         if 'f' in flags:
@@ -296,6 +350,9 @@ def arm_main(arm, sp, out):
         r_, s_, _ = sample_eval(cv, cov=True, hint=h); EXTRA['final_' + nm] = s_; EXTRA['windows_' + nm] = r_
         log(arm, nm, 'Dice %.3f | cover decoded as tissue %.3f (autoencoder %.3f) on %.1f L cover' % (s_['all']['dice'] or 0, s_['all']['cover_tissue_share'], s_['all']['cover_tissue_share_ae'], s_['all']['cover_ml'] / 1000))
     if cv: _, EXTRA['final_plain_same_scans'], _ = sample_eval(cv)
+    if E('MASKEVAL', 0):
+        mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
+        log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
              loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res, **EXTRA)
     json.dump(R, open(os.path.join(out, 'result.json'), 'w'), indent=1); log(arm, 'DONE', json.dumps(dict(params=npar, val_loss=vhist[-1][1], final=summ['all'], s_per_step=R['s_per_step'], peak_gb=R['peak_gb'])))
@@ -310,7 +367,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):
