@@ -194,3 +194,33 @@ The 300M continued from its 10k checkpoint to 40k steps (a new one-cycle schedul
 - No label filter and no loss-weighted sampling. The partial-data effect is rechecked inside T4.
 - A side-by-side animation (truth, autoencoder, 30M, 100M, 300M at 10k and 40k, four validation windows) is kept only
   on the private HF dataset (`t3_flow/g4/anim/`), as no scan render goes into a report.
+
+## G6 result: can the training make the generator sharper? (2026-12-07)
+
+Question: the generator's output shatters although the units autoencoder decodes real codes cleanly. A decoding
+check on one validation window (`decode_check.py`) showed that the codes form tight islands per unit (radius 0.32,
+4.6 apart, nearest island right for 100% of single-unit cells, the same unit's island 0.12 apart between two bodies)
+and that the generator's cells land on islands about as often as real cells do (42% vs 44% away from any island).
+The difference is where: real in-between cells trace boundaries, the generator's are sprinkled through the window.
+
+Test (Colab L4, `g6_flow/`): from the units 30M (`t3u_flow/30m`, 10k steps), 4,000 more steps three ways, each with a
+fresh optimiser, scored on all 57 validation scans (130 windows):
+
+| arm | Dice | pieces per window | held-out flow loss |
+|---|---|---|---|
+| truth | – | 372 | – |
+| autoencoder on the true codes | 0.981 | 978 | – |
+| control (`30m:n`) | 0.471 | 2,053 | 0.405 |
+| alignment to the autoencoder encoder's features (`30m:na`, REPA) | 0.471 | 2,053 | 0.405 |
+| decoded-label loss through the frozen decoder (`30m:nd`) | 0.424 | 4,790 | 0.463 |
+
+- **Alignment: no effect.** The alignment reached cosine 0.97 within a few hundred steps: the encoder's token
+  features (mean of the 8 cells, after its final norm) share one large direction, so the target was easy and taught
+  nothing. A fair REPA test would need a centred or richer target; not pursued.
+- **Decoded-label loss: worse** (Dice −0.047, pieces ×2.3). It asks every token's one-step clean estimate to decode to
+  the right unit at every noise level; at high noise the right unit is not knowable, so the model learns confident
+  guesses token by token, and sampling turns them into speckle. Commitment without agreement between neighbours adds
+  noise.
+- So per-token losses do not fix the confetti. What it needs is agreement across tokens: more training (G5: still
+  underfit), a coarse layout decided first and details after, or generation that commits tokens in rounds
+  conditioned on those already fixed (masked / discrete generation).
