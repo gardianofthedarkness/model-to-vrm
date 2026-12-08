@@ -19,8 +19,10 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12):
-        super().__init__(); s.C = C; s.d = d
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0):
+        super().__init__(); s.C = C; s.d = d; s.mid = None
+        s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
+        s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
         s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
         s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
         s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
@@ -42,7 +44,9 @@ class BodyFlow(nn.Module):
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
         h = torch.cat([hi, hs, hk, hf], 1)
         pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
-        return s.out(s.run(h, pad)[:, :hi.shape[1]])
+        o = s.run(h, pad)
+        if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
+        return s.out(o[:, :hi.shape[1]])
     def run(s, h, pad):
         """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu). No attention
         mask is ever passed: each window of the batch runs alone with its padding tokens dropped, so
@@ -57,15 +61,19 @@ class BodyFlow(nn.Module):
             o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(B, S, d)
             x = x + L.self_attn.out_proj(o)
             return x + L.linear2(F.gelu(L.linear1(L.norm2(x))))
+        mids = []
         def stack(x):
-            for L in s.enc.layers:
+            for n, L in enumerate(s.enc.layers, 1):
                 x = checkpoint(layer, L, x, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(L, x)
+                if n == s.align_at: mids.append(x)
             return x
-        if not pad.any(): return stack(h)
-        out = torch.zeros_like(h)
+        if not pad.any():
+            o = stack(h); s.mid = mids[0] if mids else None; return o
+        out = torch.zeros_like(h); mid = torch.zeros_like(h) if s.align_at else None
         for i in range(h.shape[0]):
             keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = stack(h[i, keep][None])[0].to(out.dtype)
-        return out
+            if mid is not None: mid[i, keep] = mids[-1][0].to(mid.dtype)
+        s.mid = mid; return out
 
 class Scan:
     """one cached scan with its normalised codes: everything the windows need, as arrays"""

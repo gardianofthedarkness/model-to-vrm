@@ -13,6 +13,13 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   c<N> = covers (C3): N% of the windows drawn from a covered copy of the scan (COV: c3_prep_job.py), hair and cloth
         over the skin whose target is outside; final scoring also on the validation scans' covered copies (Dice, and
         the share of cover voxels decoded as tissue)
+  a = alignment (REPA): a head on a middle layer of the generator is trained to match the frozen autoencoder encoder's
+        features of the true body for each token (cosine, weight 0.5 as REPA); implies n
+  d = decoded-label loss: the predicted clean codes of two 4x4x4-token crops per window go through the frozen decoder
+        and are scored on the true units (the autoencoder's set loss); weight set at the first step so the term starts
+        as large as the flow loss; implies n
+  n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
+        their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
         windows and, at random, in half the covered ones. A checkpoint without it gets a zero column (same output)
 Every arm: same training scans (all training scans minus D5 held-out), windows of W tokens, B windows per step, steps,
@@ -44,7 +51,7 @@ def region_centres(sc, segs):
 def arm_main(arm, sp, out):
     import torch
     from body_flow import BodyFlow, Scan, window, batch
-    from body_ae import BodyAE, decode_grid, scores
+    from body_ae import BodyAE, decode_grid, scores, token_features, set_loss
     from t3_encode_job import ungroup_into
     size, flags = (arm.split(':') + [''])[:2]; d, layers = SIZES[size]; dev = 'cuda' if torch.cuda.is_available() else 'cpu'; AMP = torch.bfloat16 if dev == 'cpu' or torch.cuda.is_bf16_supported() else torch.float16
     def ram():
@@ -72,9 +79,15 @@ def arm_main(arm, sp, out):
     import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
     CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
+    AL, DL = 'a' in flags, 'd' in flags; NEWOPT = 'n' in flags or AL or DL
+    ck = torch.load(sp['aef'], map_location=dev, weights_only=False)
+    ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
+    for p_ in ae.parameters(): p_.requires_grad_(False)
     def load_scan(c):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
-        sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; return fit_feat(sc)
+        sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
+        if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
+        return fit_feat(sc)
     def fit_feat(sc):
         if HINT and sc.feat.shape[1] == 65: sc.feat = np.c_[sc.feat, np.zeros(len(sc.feat), np.float32)]
         if not HINT and sc.feat.shape[1] == 66: sc.feat = np.ascontiguousarray(sc.feat[:, :65])
@@ -98,12 +111,9 @@ def arm_main(arm, sp, out):
     HEAD = [(j, np.flatnonzero(sc.seg == segs.index('head'))) for j, sc in enumerate(SC)] if HS else []; HEAD = [(j, h) for j, h in HEAD if len(h) >= 50]
     if HS: log(arm, 'head share', HS, 'scans with a head', len(HEAD))
     log(arm, 'train scans', len(SC), 'val', len(VS), 'tokens', sum(len(s.idx) for s in SC))
-    ck = torch.load(sp['aef'], map_location=dev, weights_only=False)
-    ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
-    for p_ in ae.parameters(): p_.requires_grad_(False)
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -114,10 +124,30 @@ def arm_main(arm, sp, out):
         log(arm, 'hint input added to the checkpoint (zero column)')
     base = 0                                                                              # extension: a finished run's checkpoint (its schedule spent) continues with the same one-cycle schedule over the added steps
     sb = c0.get('sched_base', 0) if c0 is not None else 0
-    if c0 is not None and 'opt' in c0 and c0['step'] < S: base = sb if c0['sched']['total_steps'] + sb > c0['step'] else c0['step']
+    FRESH = c0 is not None and NEWOPT and c0.get('arm') != arm and c0['step'] < S                # another run's checkpoint, extended with a new optimiser
+    if FRESH: base = c0['step']
+    elif c0 is not None and 'opt' in c0 and c0['step'] < S: base = sb if c0['sched']['total_steps'] + sb > c0['step'] else c0['step']
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S - base, pct_start=0.05)
+    LAM = [c0.get('lam_d') if c0 is not None and c0.get('arm') == arm else None]; NODES = {}
+    Ut = torch.tensor(U, device=dev); MEAN_t, STD_t = torch.tensor(mean, device=dev), torch.tensor(std, device=dev)
+    def nodes_of(sc):
+        if sc.case not in NODES:
+            if len(NODES) >= 48: NODES.pop(next(iter(NODES)))
+            NODES[sc.case] = np.load(os.path.join(cdir, sc.case + '.npz'))['nodes']
+        return NODES[sc.case]
+    def crops(sc, ii, rng, n=2, tries=24):
+        """corners of 4x4x4-token blocks lying wholly inside the window: (corner, local indices in x, y, z order)"""
+        P_ = sc.idx[ii]; key = {tuple(p): q for q, p in enumerate(P_.tolist())}; got = []; o = [(a, b, c) for a in range(4) for b in range(4) for c in range(4)]
+        for _ in range(tries):
+            c = P_[rng.integers(len(P_))]; L = [key.get((c[0] + a, c[1] + b, c[2] + e)) for a, b, e in o]
+            if all(x is not None for x in L): got.append((c, L))
+            if len(got) == n: break
+        return got
     os.makedirs(out, exist_ok=True); hist = []; vhist = []; shist = []; s0 = 1; last = np.ones(len(SC))
-    if c0 is not None:
+    if FRESH:
+        miss = fl.load_state_dict(c0['state_dict'], strict=False); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = c0['step'] + 1; rng = np.random.default_rng(s0)
+        log(arm, 'from', c0.get('arm'), 'at step', c0['step'], 'with a fresh optimiser; new parameters:', len(miss.missing_keys))
+    elif c0 is not None:
         if 'opt' in c0 and c0['step'] < S:
             fl.load_state_dict(c0['state_dict']); opt.load_state_dict(c0['opt']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']
             if base == sb: sched.load_state_dict(c0['sched'])
@@ -126,7 +156,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -148,6 +178,11 @@ def arm_main(arm, sp, out):
                 z = z + v / steps
         return z * std + mean
     OUTL = int(lot[I['outside']])
+    def npieces(pred, win):
+        """connected pieces (26-neighbours) of every tissue class inside the window, outside excluded"""
+        import cc3d
+        a = np.where(win & (pred >= 0) & (pred != OUTL), pred + 1, 0).astype(np.uint16)
+        return int(cc3d.connected_components(a, connectivity=26, return_N=True)[1])
     def sample_eval(scans, keep=False, cov=False, hint=True):
         """sampled windows per region, decoded in the window's box; Dice per leaf vs truth, autoencoder decoding as ceiling.
         cov: on the scans' covered copies (extended grid), plus the share of cover voxels decoded as tissue; hint=False
@@ -173,7 +208,7 @@ def arm_main(arm, sp, out):
                 for a in li: win[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
                 tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
                 sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
-                res['%s|%s' % (c, r)] = dict(tokens=len(ii), coarse=coarse(pg, tg), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+                res['%s|%s' % (c, r)] = dict(tokens=len(ii), pieces=[npieces(pg, win), npieces(pr, win), npieces(np.where(tg == NONE, -1, lot[np.minimum(tg, NT - 1)]), win)], coarse=coarse(pg, tg), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
                 if cover is not None:
                     cw = cover[vbox] & win; res['%s|%s' % (c, r)].update(cover_vox=int(cw.sum()), cover_tissue=int((pg[cw] != OUTL).sum()), cover_tissue_ae=int((pr[cw] != OUTL).sum()))
                 if keep: kept['%s|%s' % (c, r)] = np.c_[sc.idx[ii], zs].astype(np.float16)
@@ -183,6 +218,7 @@ def arm_main(arm, sp, out):
             return dict(n=len(keys), dice=float(np.mean([a for a, b in p])) if p else None, dice_ae=float(np.mean([b for a, b in p])) if p else None,
                         set_acc=float(np.mean([res[k]['set_acc'] for k in keys])) if keys else None)
         summ = dict(all=agg(list(res)), **{r: agg([k for k in res if k.endswith('|' + r)]) for r in REGIONS})
+        if res: summ['all'].update(pieces=float(np.mean([v['pieces'][0] for v in res.values()])), pieces_ae=float(np.mean([v['pieces'][1] for v in res.values()])), pieces_truth=float(np.mean([v['pieces'][2] for v in res.values()])))
         if res and any(res[k].get('coarse') for k in res): summ['all']['dice_coarse'] = float(np.mean([v for k in res for v in res[k]['coarse']]))
         if cov:
             n = sum(v.get('cover_vox', 0) for v in res.values())
@@ -212,13 +248,30 @@ def arm_main(arm, sp, out):
         if 'f' in flags:
             for q, (sc, ii, *_r) in enumerate(items): m[q, :len(ii)] &= torch.tensor(~sc.flag[ii], device=dev)
         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b)
-        per = ((v.float() - b['v']) ** 2).mean(-1); loss = per[m].mean()
+        per = ((v.float() - b['v']) ** 2).mean(-1); loss = per[m].mean(); lf = loss.item(); extra = ''
+        if AL:
+            tg = torch.zeros(v.shape[0], v.shape[1], ck['d'], device=dev)
+            for q, (sc, ii, *_r) in enumerate(items): tg[q, :len(ii)] = torch.tensor(sc.al[ii].astype(np.float32), device=dev)
+            with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): pa = fl.align(fl.mid)
+            la = -torch.nn.functional.cosine_similarity(pa.float(), tg, -1)[b['mask_i']].mean(); loss = loss + 0.5 * la; extra += ' align %.3f' % la.item()
+        if DL:
+            z1h = b['zt'] + (1 - b['t'])[..., None] * v.float(); ld = []
+            for q, (sc, ii, *_r) in enumerate(items):
+                for c, L in crops(sc, ii, rng):
+                    T = (z1h[q, L] * STD_t + MEAN_t).view(4, 4, 4, 8, 2, 2, 2).permute(3, 0, 4, 1, 5, 2, 6).reshape(1, 8, 8, 8, 8)
+                    nd = nodes_of(sc)[c[0] * 8:c[0] * 8 + 32, c[1] * 8:c[1] * 8 + 32, c[2] * 8:c[2] * 8 + 32].astype(np.int64)
+                    with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): lg = ae.decode(T)
+                    ld.append(set_loss(lg, torch.tensor(nd, device=dev)[None], Ut, NONE))
+            if ld:
+                ld = torch.stack(ld).mean()
+                if LAM[0] is None: LAM[0] = lf / max(ld.item(), 1e-6); log(arm, 'decoded-label weight', round(LAM[0], 4), '(flow loss %.4f, label loss %.4f at the first step)' % (lf, ld.item()))
+                loss = loss + LAM[0] * ld; extra += ' labels %.3f' % ld.item()
         opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(fl.parameters(), 1.0); opt.step(); sched.step(); hist.append(loss.item())
         if 'w' in flags:
             pw = ((per * m).sum(1) / m.sum(1).clamp(min=1)).detach().cpu().numpy()
             for q, j in enumerate(pick): last[j] = max(float(pw[q]), 1e-6)
         if step % 250 == 0 or step == s0:
-            log(arm, 'step %d loss %.4f | %.3f s/step | peak %.1f GB | RAM %.1f GB | %.1fM' % (step, np.mean(hist[-250:]), (time.time() - tt) / (step - s0 + 1), peak(), ram(), npar / 1e6))
+            log(arm, 'step %d loss %.4f%s | %.3f s/step | peak %.1f GB | RAM %.1f GB | %.1fM' % (step, np.mean(hist[-250:]), extra, (time.time() - tt) / (step - s0 + 1), peak(), ram(), npar / 1e6))
         if step % EV == 0 or step == S:
             vhist.append((step, val_loss())); _, sm, _ = sample_eval(NSV); shist.append((step, sm))
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
@@ -234,6 +287,8 @@ def arm_main(arm, sp, out):
     json.dump(R, open(os.path.join(out, 'result.json'), 'w'), indent=1); log(arm, 'DONE', json.dumps(dict(params=npar, val_loss=vhist[-1][1], final=summ['all'], s_per_step=R['s_per_step'], peak_gb=R['peak_gb'])))
 
 if __name__ == '__main__':
+    try: import cc3d                                                                       # piece counts in the scoring
+    except ImportError: subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'connected-components-3d'], check=True)
     repo = sys.argv[1] if len(sys.argv) > 1 else None; LOCAL = os.environ.get('LOCAL'); C_ = os.environ.get('COMMIT', 'main')
     if os.environ.get('GPUS') and not os.environ.get('ARM'):                             # only on the cards named (e.g. H100,A100,RTX PRO 6000): a silent fallback exits at once
         import torch; name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none'

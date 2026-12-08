@@ -180,6 +180,26 @@ def reconstruct(ae, nodes, n_targets, none, tile=8, dev='cuda', amp=torch.bfloat
     return code, pred
 
 @torch.no_grad()
+def token_features(ae, nodes, idx, n_targets, none, tile=8, dev='cuda', amp=torch.bfloat16):
+    """the encoder's last hidden features (after its final norm, before the latent) for a whole scan, tiled as
+    reconstruct, averaged over each 16 mm token's 8 mm cells: (N, d) float16 in the order of idx. The alignment
+    target of the generator (REPA: a middle layer of the generator is trained to predict these from noisy input)."""
+    F = 8; G = [n // F for n in nodes.shape]; q = F // ae.P; feat = torch.zeros((ae.en.normalized_shape[0], *[g * q for g in G]), dtype=torch.float16)
+    for i in range(0, G[0], tile):
+        for j in range(0, G[1], tile):
+            for k in range(0, G[2], tile):
+                sl = (slice(i * F, min(i + tile, G[0]) * F), slice(j * F, min(j + tile, G[1]) * F), slice(k * F, min(k + tile, G[2]) * F))
+                x = to_input(torch.tensor(nodes[sl].astype(np.int64), device=dev)[None], none, n_targets)
+                with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'):
+                    h = ae.patch(ae.emb(x).permute(0, 4, 1, 2, 3)); g = tuple(h.shape[2:]); h = h.flatten(2).transpose(1, 2)
+                    for b in ae.enc: h = b(h, g)
+                    h = ae.en(h)
+                feat[:, i * q:i * q + g[0], j * q:j * q + g[1], k * q:k * q + g[2]] = h[0].transpose(0, 1).reshape(-1, *g).half().cpu()
+    ii = torch.tensor(np.asarray(idx, np.int64) * q); o = torch.arange(q)
+    a = ii[:, 0, None, None, None] + o[:, None, None]; b_ = ii[:, 1, None, None, None] + o[None, :, None]; c = ii[:, 2, None, None, None] + o[None, None, :]
+    return feat[:, a, b_, c].float().mean((2, 3, 4)).T.half().numpy()
+
+@torch.no_grad()
 def decode_grid(ae, code, tile=8, dev='cuda', amp=torch.bfloat16):
     """codes (C, gx, gy, gz) -> predicted leaf per voxel, in tiles"""
     F = ae.P; G = code.shape[1:]; tile = tile * (8 // F); pred = np.zeros([g * F for g in G], np.int16)        # tile: in 16 mm cache tokens
