@@ -364,6 +364,36 @@ tissue is under-determined, but the shape is a step and not a fade, which points
 up (guidance) and more at giving the model what the local shell cannot: the whole person (the anchor pass of A7).
 A6 stays open; judged again after A7's gate.
 
+**M3 result (2026-12-09, 64 windows, `v9_checks/ladder.json`).** True codes noised to a level, denoised from there
+(t = 0 pure noise, 1 clean):
+
+| start | agreement | pieces | one forward: share of the error that is leftover input noise | likeness of the error between neighbours |
+|---|---|---|---|---|
+| pure noise | 0.650 | 1,441 | 0% | 0.27 |
+| t = 0.25 | 0.896 | 1,372 | 2% | 0.11 |
+| t = 0.5 | 0.945 | 1,278 | 6% | 0.08 |
+| t = 0.75 | 0.970 | 1,133 | 20% | 0.06 |
+| t = 0.875 | 0.980 | 1,043 | 40% | 0.05 |
+| autoencoder on true codes | 0.986 | 1,008 | | |
+
+- **Wrong shapes are decided in the first quarter of the path.** Given the truth at t = 0.25 the model ends at 0.90;
+  from pure noise at 0.65. Everything after t = 0.25 costs 0.09 in all. The error there is smooth (neighbours alike,
+  0.27) and none of it is leftover noise: the model commits to a wrong layout. Supports **A4** for Dice, and the
+  anchor pass of **A7**.
+- **Confetti is added all along the path, most in its second half.** Of the 433 pieces above the autoencoder's, 69
+  come before t = 0.25, 94 by 0.5, 145 by 0.75, 90 by 0.875, 35 after. Towards the clean end the error turns
+  scattered (likeness 0.05) and up to 40% of it is leftover input noise. Supports **A5** (clean output) and **A8**
+  for the pieces; **A4 would not remove them**.
+- Refinement works for accuracy (from t = 0.5 the model reaches 0.945) but not for cleanliness.
+
+**M5 result (64 windows, `v9_checks/attention.json`).** Share of a token's attention on tokens within one step
+(chance 0.13%): layers 1-4: 0.2-0.7%; layer 5: 4.6%; layers 6-8: 17-23%; layers 9-10: 6.7% and 2.5%. The first four
+layers hardly tell neighbours from the rest; locality appears from layer 5. Supports **A1** as a way to give the
+early layers what they lack; with M1 (most error is smooth) it is no longer expected to be the main fix.
+
+**After stage 0.** Two faults: wrong layout, decided at heavy noise (A7, A4, training length), and confetti, added
+in the later steps and magnified by the decoder (A8, A5, A3). A4 gets an arm; the decoder fine-tune is costed.
+
 ### Stage 1. Single changes, 30M, 14k steps, one shared control (E1b `30m:x`). ~12 units.
 
 | arm | point | depends on |
