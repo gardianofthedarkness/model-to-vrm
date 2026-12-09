@@ -1,0 +1,117 @@
+{
+ "steps": [
+  {
+   "id": "v9_arms",
+   "note": "v9 stage 1: five single-change arms against the control e1b_flow/30m_x (30M, 14k steps)",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "ARMS": "30m:r,30m:u,30m:o,30m:j,30m:h",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "18",
+    "OUT": "v9_arms",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "MASKEVAL": "1"
+   }
+  },
+  {
+   "id": "v9_arm_checks_r",
+   "note": "depth and noise-ladder checks on arm r",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arms"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_r",
+    "OUT": "v9_arm_checks/30m_r",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
+  },
+  {
+   "id": "v9_arm_checks_u",
+   "note": "depth and noise-ladder checks on arm u",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arms"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_u",
+    "OUT": "v9_arm_checks/30m_u",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
+  },
+  {
+   "id": "v9_arm_checks_o",
+   "note": "depth and noise-ladder checks on arm o",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arms"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_o",
+    "OUT": "v9_arm_checks/30m_o",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
+  },
+  {
+   "id": "v9_arm_checks_j",
+   "note": "depth and noise-ladder checks on arm j",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arms"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_j",
+    "OUT": "v9_arm_checks/30m_j",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
+  },
+  {
+   "id": "v9_arm_checks_h",
+   "note": "depth and noise-ladder checks on arm h",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arms"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_h",
+    "OUT": "v9_arm_checks/30m_h",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
+  }
+ ]
+}
