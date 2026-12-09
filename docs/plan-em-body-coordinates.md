@@ -88,3 +88,21 @@ coordinates plus masked completion windows (`30m:bm`, E2). Scored on 130 validat
 - **The confetti is untouched by both.** Every arm sits at 2,100–2,400 pieces per window against 372 in the truth and
   978 for the autoencoder (slice pictures: `E:/interior_data/e1b/pics/`, coronal slices of two validation windows).
   Neither the position input nor completion training makes neighbouring tokens agree.
+
+## E1c result (2026-12-08): four times the steps
+
+Both arms 30M from scratch, 56k steps, 130 validation windows (truth 372 pieces per window, autoencoder 978).
+
+| arm | Dice 14k | Dice 56k | pieces 14k | pieces 56k |
+|---|---|---|---|---|
+| plain (`30m:x`) | 0.479 | 0.556 | 2,080 | 1,411 |
+| body coordinates + completion (`30m:bm`) | – | 0.536 | 2,416 | 1,548 |
+
+Completion test at 56k (one region's shell hidden): `bm` extent IoU 0.93, Dice 0.56; the plain model 0.63 and 0.39.
+
+- Training length removes about a third of the shattering and lifts Dice by 0.08. It does not reach the autoencoder's
+  floor, and the curve had flattened by the end of the schedule.
+- Body coordinates still give no gain on ordinary generation; the completion skill holds and improves with steps
+  (extent IoU 0.90 to 0.93), which is what the EM round needs.
+- Next: the recipe steps A1 to A9 of `interior-model-plan-v9.md`; A6 and A7 are tried on this run's `bm` model.
+- Pictures: `E:/interior_data/c4/e1c/{pelvis,thorax}_14k_vs_56k.png`. Results: `e1c_flow/` in the private dataset.
