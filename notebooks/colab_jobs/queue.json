@@ -24,6 +24,17 @@
    }
   },
   {
+   "id": "nedo_limb_v1",
+   "note": "NeDO cloth-trained solver, zero-shot on a layered tet limb (bone/muscle/fat), nu 0.3/0.45/0.49, sag/swing/swing+contraction vs float64 reference; third-party code, run without the token",
+   "job": "sandbox_job.py",
+   "min_gb": 14,
+   "env": {
+    "INNER": "nedo_limb_job.py",
+    "NEDO_SHA": "5f9e94f583e08d7ce4c195ea3aca3c5883dafaa4",
+    "OUT": "nedo_limb_v1"
+   }
+  },
+  {
    "id": "v9_arm_checks_r",
    "note": "depth and noise-ladder checks on arm r",
    "job": "v9_checks_job.py",
