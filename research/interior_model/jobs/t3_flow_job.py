@@ -25,6 +25,13 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         shell there, and the outside cells next to the hidden body join the cells to generate, so the model learns
         to continue a body past a cut, extent included; in those windows the visible tokens are clean (t = 1) half the
         time, as when completing. With MASKEVAL=1 every arm also gets the completion test on the validation scans
+  r, u, o, j = stage 1 of interior-model-plan-v9, one change each against the plain control:
+        u = fine position features at the input (wavelengths from two token steps to the longest training scan)
+        r = rotary position on x, y, z in every attention layer, normalised queries and keys (same wavelength range)
+        o = one noise level per window on every step (the control gives every token its own level on half the steps)
+        j = the network outputs the clean code; the velocity, and so the loss and the sampler, are derived from it.
+            Its loss is weighted 1 / max(1 - t, 0.05)^2 by construction, so its loss values are not comparable with
+            the other arms'; the sampled scores are
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -132,7 +139,10 @@ def arm_main(arm, sp, out):
     if BC: q = np.concatenate([s_.pos_b for s_ in SC[:50]]); log(arm, 'body coordinates (m) range', q.min(0).round(2).tolist(), q.max(0).round(2).tolist())
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    from body_flow import TOKEN_STEP
+    RL = (2 * TOKEN_STEP, float(max(np.linalg.norm(s_.cen.max(0) - s_.cen.min(0)) for s_ in SC)))      # shortest and longest wavelength: two token steps, the longest training scan
+    if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -184,7 +194,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -309,7 +319,7 @@ def arm_main(arm, sp, out):
             if MK and rng.random() < 0.5:
                 r_ = masked(sc, ii, ss, cc, rng)
                 if r_ is not None: sc, ii, ss, hid = r_
-            t = rng.random(len(ii)).astype(np.float32) if rng.random() < 0.5 else np.full(len(ii), rng.random(), np.float32)
+            t = rng.random(len(ii)).astype(np.float32) if rng.random() < (0.0 if 'o' in flags else 0.5) else np.full(len(ii), rng.random(), np.float32)
             if hid is not None and rng.random() < 0.5: t[~hid] = 1.0                    # completing: the visible side is known
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
         b = batch(items, dev); m = b['mask_i'].clone()

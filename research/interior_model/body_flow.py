@@ -15,15 +15,35 @@ Sampling: all tokens of a window from noise with one shared t (Euler); the margi
 comes later."""
 import os, sys, math, numpy as np, torch, torch.nn as nn
 
+TOKEN_STEP = 8 * 2.0 / 100.0                                                             # distance between neighbouring tokens, in the units of Scan.cen
+TMIN = 0.05                                                                              # clean-code output: floor of the distance to the clean end in the velocity (Atlas, App. B.2)
+
+def waves(lam, n):
+    """n angular frequencies with wavelengths spaced geometrically from lam[0] to lam[1]"""
+    return 2 * math.pi / torch.logspace(math.log10(lam[0]), math.log10(lam[1]), n)
+
+def rotate(x, cs, sn):
+    """x (B, H, S, 2P) turned pair by pair through the angles whose cos and sin are (B, 1, S, P)"""
+    a, b = x.unflatten(-1, (-1, 2)).unbind(-1); return torch.stack([a * cs - b * sn, a * sn + b * cs], -1).flatten(-2)
+
 def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0):
-        super().__init__(); s.C = C; s.d = d; s.mid = None
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None):
+        """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
+        units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
+        range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
+        scale per head (A1 arm r). xpred: the network outputs the clean code and the velocity is derived (A5 arm j)."""
+        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
         s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
+        if fine: s.fpos.copy_(nn.functional.normalize(s.fpos, dim=0) * waves(lam, 32))              # same random directions, wavelengths from two token steps to the longest scan
+        if rot:
+            P = 32; n = [P - 2 * (P // 3), P // 3, P // 3]                                              # channel pairs of a 64-channel head, shared out over x, y, z
+            s.register_buffer('rax', torch.cat([torch.full((k,), a) for a, k in enumerate(n)])); s.register_buffer('rw', torch.cat([waves(lam, k) for k in n]))
+            s.qk = nn.Parameter(torch.full((layers, d // 64), 8.0))                                   # sqrt(64): the spread of plain attention's scores at the start
         s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
         s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
         s.zin = nn.Linear(C, d); s.tin = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
@@ -44,10 +64,15 @@ class BodyFlow(nn.Module):
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
         h = torch.cat([hi, hs, hk, hf], 1)
         pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
-        o = s.run(h, pad)
+        ang = None
+        if s.rot:                                                                                    # interior and shell at their positions, a skeleton token at its segment's origin, the source token unturned
+            rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1); a = rp[..., s.rax] * s.rw; ang = (a.cos()[:, None], a.sin()[:, None])
+        o = s.run(h, pad, ang)
         if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
-        return s.out(o[:, :hi.shape[1]])
-    def run(s, h, pad):
+        o = s.out(o[:, :hi.shape[1]])
+        if s.xpred: o = (o.float() - b['zt']) / (1 - b['t']).clamp(min=TMIN)[..., None]              # clean-code output -> velocity (t = 1 is clean)
+        return o
+    def run(s, h, pad, ang=None):
         """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu). No attention
         mask is ever passed: each window of the batch runs alone with its padding tokens dropped, so
         scaled_dot_product_attention takes its mask-free fast kernels (the built-in layer, and newer torch's
@@ -55,23 +80,27 @@ class BodyFlow(nn.Module):
         Padding outputs are zero. s.ckpt recomputes each layer in the backward pass to save activation memory."""
         import torch.nn.functional as F
         from torch.utils.checkpoint import checkpoint
-        def layer(L, x):
+        def layer(L, x, cs=None, sn=None, sc=None):
             B, S, d = x.shape; H = L.self_attn.num_heads
             q, k, v = F.linear(L.norm1(x), L.self_attn.in_proj_weight, L.self_attn.in_proj_bias).view(B, S, 3, H, d // H).permute(2, 0, 3, 1, 4)
+            if cs is not None:                                                           # rotary: unit queries and keys, turned by position; one learned scale per head
+                q = rotate(F.normalize(q.float(), dim=-1), cs.float(), sn.float()) * (sc.float()[None, :, None, None] * (d // H) ** 0.5); k = rotate(F.normalize(k.float(), dim=-1), cs.float(), sn.float())
+                q, k = q.to(v.dtype), k.to(v.dtype)
             o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(B, S, d)
             x = x + L.self_attn.out_proj(o)
             return x + L.linear2(F.gelu(L.linear1(L.norm2(x))))
         mids = []
-        def stack(x):
+        def stack(x, cs=None, sn=None):
             for n, L in enumerate(s.enc.layers, 1):
-                x = checkpoint(layer, L, x, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(L, x)
+                a = (L, x) if cs is None else (L, x, cs, sn, s.qk[n - 1])
+                x = checkpoint(layer, *a, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(*a)
                 if n == s.align_at: mids.append(x)
             return x
         if not pad.any():
-            o = stack(h); s.mid = mids[0] if mids else None; return o
+            o = stack(h, *(ang or ())); s.mid = mids[0] if mids else None; return o
         out = torch.zeros_like(h); mid = torch.zeros_like(h) if s.align_at else None
         for i in range(h.shape[0]):
-            keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = stack(h[i, keep][None])[0].to(out.dtype)
+            keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = stack(h[i, keep][None], *((a_[i:i + 1, :, keep] for a_ in ang) if ang else ()))[0].to(out.dtype)
             if mid is not None: mid[i, keep] = mids[-1][0].to(mid.dtype)
         s.mid = mid; return out
 
