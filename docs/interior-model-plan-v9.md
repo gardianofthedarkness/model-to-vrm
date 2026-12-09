@@ -334,6 +334,19 @@ a fraction of the generator's own code error (which is 0.81 of the codes' spread
   arms are still needed, and Dice and pieces must be read as two different faults: smooth error (Dice) and
   scattered error (pieces).
 
+**M2 result (2026-12-09, 12 whole scans, `v9_checks/anchors.json`).** True codes with everything but the anchors
+zeroed, three tokens of gap between anchors; agreement with the truth inside the anchors:
+
+| anchor | alone | with all neighbours |
+|---|---|---|
+| one token | 0.937 | 0.983 |
+| block of 2 tokens per side | 0.965 | 0.983 |
+| block of 3 tokens per side | 0.973 | 0.984 |
+
+Anchors stand on their own: a lone token keeps 95% of what it shows with full context, a 2-token block 98%, a
+3-token block 99%. **Decision for A7: blocks of 2 tokens per side** (most of the gain; a 3-token block costs 3.4 times
+the tokens of a 2-token one for one more point). The anchor pass therefore yields a usable coarse body by itself.
+
 ### Stage 1. Single changes, 30M, 14k steps, one shared control (E1b `30m:x`). ~12 units.
 
 | arm | point | depends on |
