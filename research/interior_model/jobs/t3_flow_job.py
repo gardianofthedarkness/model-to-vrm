@@ -34,6 +34,13 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
             the other arms'; the sampled scores are
   h = noise-heavy levels (v9 A4): the noise level is drawn in proportion to the control model's measured error of its
         clean guess at that level (v9_checks/ladder.json, named by the env HEAVY), not evenly
+  s = spread-out generation (v9 A7, body_spread.py): a third of the windows each are plain, anchor passes (the anchor
+        blocks of the whole scan) and fill windows (anchors clean, anchors from beyond the window as context); one noise
+        level for the generated tokens of every window, no loss on clean tokens. The final evaluation then assembles
+        whole validation scans (NWHOLE of them): anchors then fill, the same with true anchors, the same without far
+        anchors, windows in chain order (each given what is already generated), and independent windows; Dice, pieces,
+        and agreement at window seams against away from them. WHOLE=1 runs the chain and independent assemblies for
+        an arm without s
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -178,7 +185,8 @@ def arm_main(arm, sp, out):
             if len(GRIDS) >= 24: GRIDS.pop(next(iter(GRIDS)))
             GRIDS[sc.case] = np.load(os.path.join(kdir, sc.case + '.npz'))['grid'].astype(np.float32)
         return GRIDS[sc.case]
-    import body_mask
+    import body_mask, body_spread as bs
+    SP = 's' in flags
     def masked(sc, ii, ss, cc, rng):
         return body_mask.make(sc, ii, ss, cc, rng, grid_of(sc), nodes_of(sc), I['outside'], mean, std, BCO, segs)
     def crops(sc, ii, rng, n=2, tries=24):
@@ -305,6 +313,54 @@ def arm_main(arm, sp, out):
         fl.train(); vals = [v for v in out.values() if v['gen'][0] is not None]
         return out, dict(n=len(vals), dice=float(np.mean([v['gen'][0] for v in vals])) if vals else None, extent_iou=float(np.mean([v['gen'][1] for v in vals])) if vals else None,
                          dice_ae=float(np.mean([v['ae'][0] for v in vals])) if vals else None, extent_iou_ae=float(np.mean([v['ae'][1] for v in vals])) if vals else None)
+    def whole(sc, mode, srng):
+        """normalised codes for every token of a scan, assembled as mode says, and the window that produced each"""
+        N = len(sc.idx); Z = np.zeros((N, 64), np.float32); done = np.zeros(N, bool); A = np.zeros(0, np.int64); ST = E('SAMPLE_STEPS', 32)
+        def gen(ii, ss, cc, hid):
+            z = Z[ii].copy(); z[hid] = srng.standard_normal((int(hid.sum()), 64))
+            with torch.no_grad():
+                for k in range(ST):
+                    b = batch([(sc, ii, ss, cc, z, np.where(hid, k / ST, 1.0).astype(np.float32))], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                    with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
+                    z[hid] += v[hid] / ST
+            return z
+        if mode.startswith('spread'):
+            A = bs.anchors(sc, bs.FRAC[1], bs.middle(sc), W // 2)
+            if mode == 'spread_true': Z[A] = sc.z1[A]
+            else: ii, ss, cc = bs.anchor_pass(sc, W, srng, A); Z[A] = gen(ii, ss, cc, np.ones(len(ii), bool))
+            done[A] = True
+        wins, own = bs.cover(sc, W, srng, A, W // 2 if mode in ('spread', 'spread_true') else 0)
+        if mode == 'chain':                                                              # along the scan's longest direction, each window given what the earlier ones made
+            ax = np.linalg.svd(sc.cen - sc.cen.mean(0), full_matrices=False)[2][0]; order = np.argsort([w[2] @ ax for w in wins]); own = np.full(N, -1)
+            for q in order:
+                ii, ss, cc, _, nw = wins[q]; hid = ~done[ii]
+                if hid.any(): Z[ii[hid]] = gen(ii, ss, cc, hid)[hid]; own[ii[hid]] = q; done[ii] = True
+            return Z, own, len(wins)
+        for q, (ii, ss, cc, _, nw) in enumerate(wins):
+            hid = ~done[ii]; z = gen(ii, ss, cc, hid); k = hid & (own[ii] == q); k[nw:] = False; Z[ii[k]] = z[k]
+        return Z, own, len(wins)
+    def whole_eval(scans, modes):
+        fl.eval(); out = {}; kept = {}; wr = np.random.default_rng(4)
+        for c in scans:
+            sc = VS[c]; nodes = np.load(os.path.join(cdir, c + '.npz'))['nodes']; grid = np.load(os.path.join(kdir, c + '.npz'))['grid'].astype(np.float32)
+            pr = decode_grid(ae, torch.tensor(grid), dev=dev, amp=AMP).astype(np.int64); sh = tuple(min(a, b) for a, b in zip(pr.shape, nodes.shape)); crop_ = tuple(slice(0, a) for a in sh)
+            def up(tok):                                                                 # a per-token value on the voxel grid
+                g = np.zeros(tuple(x // 2 for x in grid.shape[1:]), tok.dtype); g[tuple(sc.idx.T)] = tok
+                return g.repeat(8, 0).repeat(8, 1).repeat(8, 2)[crop_]
+            win = up(np.ones(len(sc.idx), bool)); tg = np.where(win, nodes[crop_].astype(np.int64), NONE); pr = pr[crop_]; sr = scores(pr, tg, U, lot, NL, NONE)
+            tl = np.where(tg == NONE, -1, lot[np.minimum(tg, NT - 1)]); R_ = dict(tokens=len(sc.idx), dice_ae=float(np.mean(list(sr['dice'].values()))), pieces_ae=npieces(pr, win), pieces_truth=npieces(tl, win))
+            for mode in modes:
+                Z, own, nwin = whole(sc, mode, wr); g = grid.copy(); ungroup_into(g, sc.idx, Z * std + mean)
+                pg = decode_grid(ae, torch.tensor(g), dev=dev, amp=AMP).astype(np.int64)[crop_]; sg = scores(pg, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
+                sm = up(bs.seams(sc, own)); kn = tg != NONE; okv = np.zeros(tg.shape, bool); okv[kn] = U[tg[kn], pg[kn]]
+                R_[mode] = dict(windows=nwin, dice=float(np.mean([sg['dice'][k] for k in both])), set_acc=sg['set_acc'], pieces=npieces(pg, win), seam_share=float(sm[kn].mean()),
+                                acc_seam=float(okv[kn & sm].mean()) if (kn & sm).any() else None, acc_inner=float(okv[kn & ~sm].mean()) if (kn & ~sm).any() else None)
+                kept['%s|%s' % (c, mode)] = Z.astype(np.float16)
+            out[c] = R_; log(arm, 'whole', c, {k: (round(v['dice'], 3), v['pieces']) if isinstance(v, dict) else v for k, v in R_.items()})
+        fl.train(); mean_ = lambda f: float(np.mean([f(v) for v in out.values()]))
+        summ_ = dict(n=len(out), dice_ae=mean_(lambda v: v['dice_ae']), pieces_ae=mean_(lambda v: v['pieces_ae']), pieces_truth=mean_(lambda v: v['pieces_truth']))
+        for mode in modes: summ_[mode] = {k: float(np.mean([v[mode][k] for v in out.values() if v[mode][k] is not None])) for k in ('windows', 'dice', 'set_acc', 'pieces', 'seam_share', 'acc_seam', 'acc_inner')}
+        return out, summ_, kept
     class no_hint:
         """a covered copy seen without the hint (a character with no loose-part mask)"""
         def __init__(s, sc): s.__dict__.update(sc.__dict__); s.feat = sc.feat.copy(); s.feat[:, -1] = 0
@@ -324,6 +380,14 @@ def arm_main(arm, sp, out):
                 ii, ss, cc = window(sc, W, rng)
             else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
             hid = None
+            if SP:
+                kind = int(rng.integers(3)); clean = None                              # plain, anchor pass, fill
+                if kind: A_ = bs.anchors(sc, bs.draw_frac(rng), rng.integers(len(sc.idx)), W // 2)
+                if kind == 1: ii, ss, cc = bs.anchor_pass(sc, W, rng, A_)
+                if kind == 2: ii, ss, cc, clean, _ = bs.fill(sc, W, rng, A_)
+                t = np.full(len(ii), draw(rng, 1)[0], np.float32)
+                if clean is not None and not clean.all(): t[clean] = 1.0
+                items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t)); continue
             if MK and rng.random() < 0.5:
                 r_ = masked(sc, ii, ss, cc, rng)
                 if r_ is not None: sc, ii, ss, hid = r_
@@ -331,6 +395,7 @@ def arm_main(arm, sp, out):
             if hid is not None and rng.random() < 0.5: t[~hid] = 1.0                    # completing: the visible side is known
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
         b = batch(items, dev); m = b['mask_i'].clone()
+        if SP: m &= b['t'] < 1
         if 'f' in flags:
             for q, (sc, ii, *_r) in enumerate(items): m[q, :len(ii)] &= torch.tensor(~sc.flag[ii], device=dev)
         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b)
@@ -371,6 +436,9 @@ def arm_main(arm, sp, out):
     if E('MASKEVAL', 0):
         mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
+    if SP or E('WHOLE', 0):
+        wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], ['spread', 'spread_true', 'spread_near', 'chain', 'indep'] if SP else ['chain', 'indep']); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
+        np.savez_compressed(os.path.join(out, 'whole.npz'), **wk); log(arm, 'whole scans', json.dumps(ws))
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
              loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res, **EXTRA)
     json.dump(R, open(os.path.join(out, 'result.json'), 'w'), indent=1); log(arm, 'DONE', json.dumps(dict(params=npar, val_loss=vhist[-1][1], final=summ['all'], s_per_step=R['s_per_step'], peak_gb=R['peak_gb'])))
@@ -385,7 +453,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):
