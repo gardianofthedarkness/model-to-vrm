@@ -347,6 +347,23 @@ Anchors stand on their own: a lone token keeps 95% of what it shows with full co
 3-token block 99%. **Decision for A7: blocks of 2 tokens per side** (most of the gain; a 3-token block costs 3.4 times
 the tokens of a 2-token one for one more point). The anchor pass therefore yields a usable coarse body by itself.
 
+**M4 result (2026-12-09, 130 windows, `v9_checks/depth.json`).** Agreement with the truth by depth below the skin:
+
+| depth | share of the body | generator | autoencoder |
+|---|---|---|---|
+| 0-16 mm | 16% | 0.805 | 0.989 |
+| 16-32 mm | 18% | 0.634 | 0.986 |
+| 32-64 mm | 35% | 0.624 | 0.984 |
+| 64 mm and deeper | 31% | 0.599 | 0.985 |
+
+The autoencoder is flat, so depth is not a decoding problem. The generator is good in the first token under the
+skin and then drops in one step to about 0.6, with little further fall to the centre. So what the shell settles
+directly is one token deep; from 2 cm inwards the model is about equally unsure everywhere. (The outer layer is
+also the easiest tissue, skin and fat, which accounts for part of the step.) For A6: the motive is real, deep
+tissue is under-determined, but the shape is a step and not a fade, which points less at turning the local shell
+up (guidance) and more at giving the model what the local shell cannot: the whole person (the anchor pass of A7).
+A6 stays open; judged again after A7's gate.
+
 ### Stage 1. Single changes, 30M, 14k steps, one shared control (E1b `30m:x`). ~12 units.
 
 | arm | point | depends on |
