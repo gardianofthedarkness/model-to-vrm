@@ -72,3 +72,23 @@ def seams(sc, own):
     for e in NB6:
         j = find(sc, sc.idx + e); s |= (j >= 0) & (own[np.maximum(j, 0)] != own)
     return s
+
+def rings(sc):
+    """depth of every token in token steps from the shell (shell tokens 0), by breadth-first search over face neighbours"""
+    dep = np.full(len(sc.idx), -1); fr = np.flatnonzero(sc.shell); dep[fr] = 0; k = 0
+    nb = [find(sc, sc.idx + e) for e in NB6]
+    while len(fr):
+        k += 1; nx = np.unique(np.concatenate([n[fr] for n in nb])); nx = nx[(nx >= 0)]; nx = nx[dep[nx] < 0]; dep[nx] = k; fr = nx
+    dep[dep < 0] = k; return dep
+
+def ring_windows(sc, W, rng, A, nfar, ring, todo):
+    """fill windows whose centres cover the tokens of one ring still to do: each new centre is the uncovered ring token
+    farthest from the centres so far"""
+    tgt = np.flatnonzero((ring) & todo); cov = np.zeros(len(sc.idx), bool); dmin = np.full(len(sc.idx), np.inf); out = []
+    if not len(tgt): return out
+    c = int(tgt[0])
+    while True:
+        w = fill(sc, W, rng, A, centre=c, nfar=nfar); out.append(w); cov[w[0][:w[4]]] = True; dmin = np.minimum(dmin, np.linalg.norm(sc.cen - w[2], axis=1))
+        left = tgt[~cov[tgt]]
+        if not len(left): return out
+        c = int(left[np.argmax(dmin[left])])

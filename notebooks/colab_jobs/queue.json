@@ -67,7 +67,7 @@
   },
   {
    "id": "v9_whole_rh",
-   "note": "A7 baseline: whole scans in chain order and as independent windows with the rotary + noise-heavy arm (no retraining)",
+   "note": "A7 baselines with the rotary + noise-heavy arm (no retraining): whole scans in chain order, independent windows, and outside in (ring by ring from the shell)",
    "job": "t3_flow_job.py",
    "min_gb": 20,
    "env": {
@@ -89,6 +89,36 @@
     "INIT_FROM": "v9_arms/%s/flow.pt",
     "WHOLE": "1",
     "NWHOLE": "16"
+   },
+   "after": [
+    "v9_arms_combo"
+   ]
+  },
+  {
+   "id": "v9_whole_rhs_onion",
+   "note": "outside-in assembly (with and without anchors) on the A7 arm; its own end-of-training test predates this mode",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "ARMS": "30m:rhs",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "OUT": "v9_whole",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "MASKEVAL": "0",
+    "INIT_FROM": "v9_arms/%s/flow.pt",
+    "WHOLE": "1",
+    "NWHOLE": "16",
+    "WHOLE_MODES": "onion,onion_plain"
    },
    "after": [
     "v9_arms_combo"

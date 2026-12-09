@@ -324,6 +324,16 @@ def arm_main(arm, sp, out):
                     with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
                     z[hid] += v[hid] / ST
             return z
+        if mode.startswith('onion'):                                                   # outside in: ring by ring from the shell, each window given the rings already made (and the anchors)
+            if mode == 'onion':
+                A = bs.anchors(sc, bs.FRAC[1], bs.middle(sc), W // 2); ii, ss, cc = bs.anchor_pass(sc, W, srng, A); Z[A] = gen(ii, ss, cc, np.ones(len(ii), bool)); done[A] = True
+            dep = bs.rings(sc); own = np.full(N, -1); nwin = 0
+            for k in range(int(dep.max()) + 1):
+                for (ii, ss, cc, _, nw) in bs.ring_windows(sc, W, srng, A, W // 2 if mode == 'onion' else 0, dep == k, ~done):
+                    hid = ~done[ii]
+                    if not hid.any(): continue
+                    z = gen(ii, ss, cc, hid); keep = hid & (dep[ii] == k); keep[nw:] = False; Z[ii[keep]] = z[keep]; own[ii[keep]] = nwin; done[ii[keep]] = True; nwin += 1
+            own[own < 0] = nwin; return Z, own, nwin
         if mode.startswith('spread'):
             A = bs.anchors(sc, bs.FRAC[1], bs.middle(sc), W // 2)
             if mode == 'spread_true': Z[A] = sc.z1[A]
@@ -437,7 +447,7 @@ def arm_main(arm, sp, out):
         mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
     if SP or E('WHOLE', 0):
-        wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], ['spread', 'spread_true', 'spread_near', 'chain', 'indep'] if SP else ['chain', 'indep']); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
+        wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], (os.environ['WHOLE_MODES'].split(',') if os.environ.get('WHOLE_MODES') else ['spread', 'spread_true', 'spread_near', 'chain', 'indep', 'onion', 'onion_plain'] if SP else ['chain', 'indep', 'onion_plain'])); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
         np.savez_compressed(os.path.join(out, 'whole.npz'), **wk); log(arm, 'whole scans', json.dumps(ws))
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
              loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res, **EXTRA)
