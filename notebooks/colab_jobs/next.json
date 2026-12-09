@@ -1,1 +1,1 @@
-{"note": "nothing queued (E1c finished 2026-12-08: e1c_flow/)", "job": "none_queued.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {}}
+{"note": "v9 stage 0: free checks on the E1c 56k model (decoder tolerance, lone anchors, depth, noise ladder, attention reach); no training; T4/L4, 2026-12-09", "job": "v9_checks_job.py", "repo_suffix": "totalsegmentator-ct-v201", "commit": "main", "env": {"RUN": "e1c_flow/30m_x", "OUT": "v9_checks", "CHECKS": "tolerance,anchors,depth,ladder", "NLAD": "64", "NSCAN": "12"}}
