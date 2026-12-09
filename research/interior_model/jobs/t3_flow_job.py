@@ -32,6 +32,8 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         j = the network outputs the clean code; the velocity, and so the loss and the sampler, are derived from it.
             Its loss is weighted 1 / max(1 - t, 0.05)^2 by construction, so its loss values are not comparable with
             the other arms'; the sampled scores are
+  h = noise-heavy levels (v9 A4): the noise level is drawn in proportion to the control model's measured error of its
+        clean guess at that level (v9_checks/ladder.json, named by the env HEAVY), not evenly
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -140,6 +142,12 @@ def arm_main(arm, sp, out):
     S, B, W, LR, EV = E('STEPS', 10000), E('B', 4), E('W', 4000), E('LR', 2e-4), E('EVAL', 2000)
     torch.manual_seed(0); rng = np.random.default_rng(0)
     from body_flow import TOKEN_STEP
+    TQ = None
+    if 'h' in flags:                                                                      # density over t = the measured clean-guess error at t (0 at the clean end), sampled by its inverse CDF
+        L_ = json.load(open('heavy.json'))['one_forward']; g_ = np.linspace(0, 1, 1001)
+        c_ = np.cumsum(np.interp(g_, [float(k_.split('=')[1]) for k_ in L_] + [1.0], [v_['clean_guess_mse'] for v_ in L_.values()] + [0.0])); c_ /= c_[-1]
+        TQ = lambda u_: np.interp(u_, c_, g_); log(arm, 'noise levels drawn by measured error: median t %.3f, 90%% below %.3f' % (TQ(0.5), TQ(0.9)))
+    draw = lambda r_, n_: (r_.random(n_) if TQ is None else TQ(r_.random(n_))).astype(np.float32)
     RL = (2 * TOKEN_STEP, float(max(np.linalg.norm(s_.cen.max(0) - s_.cen.min(0)) for s_ in SC)))      # shortest and longest wavelength: two token steps, the longest training scan
     if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
     fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
@@ -319,7 +327,7 @@ def arm_main(arm, sp, out):
             if MK and rng.random() < 0.5:
                 r_ = masked(sc, ii, ss, cc, rng)
                 if r_ is not None: sc, ii, ss, hid = r_
-            t = rng.random(len(ii)).astype(np.float32) if rng.random() < (0.0 if 'o' in flags else 0.5) else np.full(len(ii), rng.random(), np.float32)
+            t = draw(rng, len(ii)) if rng.random() < (0.0 if 'o' in flags else 0.5) else np.full(len(ii), draw(rng, 1)[0], np.float32)
             if hid is not None and rng.random() < 0.5: t[~hid] = 1.0                    # completing: the visible side is known
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
         b = batch(items, dev); m = b['mask_i'].clone()
@@ -409,6 +417,7 @@ if __name__ == '__main__':
     done = set(); fl_ = []
     if repo and not LOCAL:
         from huggingface_hub import HfApi, hf_hub_download
+        if os.environ.get('HEAVY'): import shutil; shutil.copy(hf_hub_download(repo, os.environ['HEAVY'], repo_type='dataset'), 'heavy.json')
         fl_ = HfApi().list_repo_files(repo, repo_type='dataset'); done = {a for a in arms if '%s/%s/result.json' % (OUT, a.replace(':', '_')) in fl_}
         for a in arms:
             f = '%s/%s/flow.pt' % (OUT, a.replace(':', '_'))
