@@ -311,6 +311,29 @@ measurement; A5 test first; A6 open; A7 decided first, design drafted; A8 check 
 | M4 | agreement and pieces by depth below the skin (`depth.py`) | E1c 56k samples | **A6** (a fall-off with depth gives guidance or a whole-shell summary a motive). |
 | M5 | attention reach of the existing layers | E1b 14k model | early evidence for **A1**; not a gate. |
 
+**M1 result (2026-12-09, 130 windows, `v9_checks/tolerance.json`).** True codes plus scattered Gaussian error, sized as
+a fraction of the generator's own code error (which is 0.81 of the codes' spread):
+
+| codes decoded | pieces per window | agreement with truth |
+|---|---|---|
+| truth labels | 372 | 1 |
+| true codes | 979 | 0.986 |
+| + 1/8 of the generator's error, scattered | 1,148 | 0.982 |
+| + 1/4 | 1,816 | 0.974 |
+| + 1/2 | 6,070 | 0.944 |
+| + all of it | 29,063 | 0.748 |
+| the generator's output | 1,410 | 0.647 |
+
+- The decoder amplifies scattered error steeply: a quarter of the generator's error size, scattered, already makes more
+  pieces than the generator.
+- The generator's error is mostly not scattered: it makes 1,410 pieces where scattered error of its size makes 29,063,
+  and it agrees with the truth less (0.647) than that scattered error does (0.748). Its error is mostly smooth and
+  wrong (shapes in the wrong place); the confetti comes from a small scattered remainder, worth about 1/8 to 1/4 of
+  its error, magnified by the decoder.
+- Consequences: a decoder-only fine-tune on noised codes is a real candidate against the pieces (to be costed); the
+  arms are still needed, and Dice and pieces must be read as two different faults: smooth error (Dice) and
+  scattered error (pieces).
+
 ### Stage 1. Single changes, 30M, 14k steps, one shared control (E1b `30m:x`). ~12 units.
 
 | arm | point | depends on |
