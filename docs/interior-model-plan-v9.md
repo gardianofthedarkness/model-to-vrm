@@ -1,0 +1,375 @@
+# Interior model: design v9 (the generator recipe)
+
+**Status, 2026-12-08. Draft for review; nothing in it has been trained yet.** v8
+([archive/interior-model-plan-v8.md](archive/interior-model-plan-v8.md)) was the last numbered plan. Since 2026-12-05
+the plan has lived in topic documents: [plan-generator-scaling.md](plan-generator-scaling.md),
+[plan-unify-head-body.md](plan-unify-head-body.md), [plan-body-compartments.md](plan-body-compartments.md),
+[plan-em-body-coordinates.md](plan-em-body-coordinates.md). v9 does for them what v8 did for v7: it keeps everything
+that still holds and replaces one part, the way the generator is built and trained.
+
+**What changed and why.** The body generator is the v8 design (shell-conditioned flow matching over autoencoder codes)
+scaled to the full body. Its output shatters: a window that holds 372 separate pieces in the truth, and 978 after the
+autoencoder alone, comes out of the generator with about 2,080. Six tests aimed at this have now failed or passed
+without touching it (section 1). On 2026-12-08 the Atlas paper (World Labs, "Atlas: Autoregressive View Synthesis from
+Reconstruction to Generation") was read against our code. Atlas has no shattering fix as such; its clean output comes
+from a set of standard recipe parts, and our generator lacks most of them (section 2). v9 adopts those parts, tested
+one at a time on the small model before any long run (sections 3 to 5).
+
+## 1. Where the generator stands (measured)
+
+All on the units autoencoder (`t2u_ae/8_set_rk8`, Dice 0.98), 4,000-token windows, 130 validation windows.
+
+| | Dice | pieces per window |
+|---|---|---|
+| truth | – | 372 |
+| autoencoder on the true codes | 0.981 | 978 |
+| 30M generator, 14k steps (E1b control) | 0.479 | 2,080 |
+| 30M generator, 56k steps (E1c control) | 0.556 | 1,411 |
+
+What has been ruled out, with the test that did it:
+
+| suspected cause | test | result |
+|---|---|---|
+| sampler (steps, order of the solver) | G4: Euler 128, Heun 32 | no change |
+| shell not used | G4: without shell tokens | coarse Dice 0.56 → 0.35, so it is used |
+| decoder or code space | G1 code-noise gate, `decode_check.py` | codes are tight islands; decoder is clean on real codes |
+| window cut edge | window-edge check | stray share 2.4× the autoencoder's at every distance from the cut |
+| per-token training losses | G6: alignment, decoded-label loss | no effect; worse (4,790 pieces) |
+| which position is fed in | E1: body coordinates | no effect (2,079 against 2,080) |
+| partial windows | E2: completion training | completion works (extent IoU 0.64 → 0.90); pieces unchanged |
+
+What has helped: **size a little, steps more** (G5: four times the steps gained twice what three times the size
+gained). G4 also showed that a full sample is barely better than one step from pure noise (coarse Dice 0.56 against
+0.54): the model decides little after its first step.
+
+**E1c (finished 2026-12-08): four times the steps.** The same 30M model at 56k steps: Dice 0.479 to 0.556, pieces
+2,080 to 1,411. A third of the shattering goes with training length alone, but 1,411 is still well above the
+autoencoder's 978, and the gain had flattened by the end (validation loss 0.3164 to 0.3161 over the last 4k steps, as
+the learning rate ran out). The body-coordinate + completion arm ends at Dice 0.536 and 1,548 pieces, behind the plain
+arm at both lengths; on the completion test it reaches extent IoU 0.93 and Dice 0.56 on a hidden region, against 0.63
+and 0.39 for the plain model. So steps help and are not the whole answer: the recipe steps below are still needed,
+and every long run should be at least this long. Results: `e1c_flow/` in the private dataset.
+
+**Diagnosis carried into v9.** The confetti is a lack of agreement between neighbouring tokens (G6), in a model that
+is underfitted (G5) and does its work in the first step from noise (G4).
+
+## 2. What Atlas does that we do not
+
+Checked against `body_flow.py` and `jobs/t3_flow_job.py` on 2026-12-08. Atlas generates 2D views, not volumes; the
+parts below do not depend on that.
+
+| # | Atlas | ours today |
+|---|---|---|
+| 1 | Position enters every attention layer as a rotation of queries and keys (rotary), so a score depends on the offset between two tokens; queries and keys normalised | Absolute position as random Fourier features, added once at the input |
+| 2 | Averaged weights (EMA) for sampling | Raw weights |
+| 3 | One noise level for everything being generated, clean context (teacher forcing); beat per-piece noise 0.311 to 0.319 | Half the steps give every token its own noise level; plain sampling never does |
+| 4 | Noise levels drawn towards the noisy end, more so with more tokens; pure noise 10% of the time | Uniform; pure noise almost never trained |
+| 5 | Predicts the clean token; loss weighted towards the nearly clean end | Predicts velocity, unweighted loss |
+| 6 | Guidance (2.5) on the conditions, trained with condition dropout | None |
+| 7 | Coarse first, then fill in: far-apart pieces first, the rest between finished ones | All tokens of a window at once; windows not yet joined |
+| 8 | Strong convolutional decoder | Our autoencoder alone leaves 978 pieces where the truth has 372 |
+| 9 | A critic on the generator's own output (distillation) | None |
+
+Atlas also confirms what G5 measured: its quality rises log-linearly with compute, and its ablation models (5B) train
+130k steps.
+
+## 3. The v9 recipe: steps A1 to A9
+
+One step per Atlas technique, numbered as the rows of section 2. Each is a switch on the existing trainer. None is
+adopted until its own test shows a gain. Details are written step by step, starting with A1 (section 4).
+
+- **A1. Rotary position in 3D, in every layer.** Each attention head's channels are split into three groups for x, y
+  and z; queries and keys are rotated by the token's position on the window's own grid and normalised. Aimed at the
+  diagnosis directly: every layer can tell who its neighbours are. Grid positions only (decided 2026-12-09): Atlas's
+  camera encoding (RICE) and a bone-frame or body-coordinate version of it are not adopted. RICE exists because Atlas's
+  tokens lie in separate photographs that only the cameras relate; our tokens share one grid, scans lie alike in the
+  scanner, and body coordinates as an input changed nothing (E1, E1c). Orientation is a question for posed bodies
+  later, not for the shattering.
+- **A2. Averaged weights. Noted, not adopted for now (decided 2026-12-09).** Atlas averages because its learning rate
+  stays constant, so the weights never settle; its average spans about 5,000 steps of several hundred thousand, and it
+  reports the average performing poorly after short runs. Our schedule already decays the rate to near zero (E1c's
+  loss was flat over its last 4k steps) and our test runs are 14k steps. Revisit only if a long run uses a constant
+  learning rate.
+- **A3. One noise level per generated set.** Plain windows: one level for all tokens. Completion windows: clean
+  visible tokens, one level for the hidden ones (as E2 already does half the time). Per-token noise is dropped from
+  plain training. **This revisits v8 14.13** (Stage 2 by diffusion forcing); agreed 2026-12-09. Measured in the code:
+  the sampler moves all tokens at one shared level, while half the training steps give every token its own level, a
+  mixture sampling never produces and in which a noisy token can lean on a cleaner neighbour. One arm (flag `o`): the
+  30M control trained with one level only, 14k steps, beside the A1 arms and against the same control (~3 units).
+- **A4. Noise-heavy levels. On hold behind a measurement (decided 2026-12-09).** Atlas shifts training towards heavy
+  noise because neighbouring pixels are redundant (medium noise is too easy on large pictures), and adds a share of
+  pure noise because its logit-normal curve never reaches that end. The second reason does not apply: our levels are
+  drawn evenly. The first is unknown for our codes. **Prior condition before any wiring:** on the E1c 56k model
+  (`e1c_flow/30m_x`), no training: noise true windows up to a level, let the model denoise from there, decode, count
+  pieces and Dice; repeat over a ladder of levels. Shattering that appears only from heavy noise supports A4;
+  shattering from light noise too rules it out and points at the refinement steps (A3). If adopted, the shift and the
+  pure-noise share come from held-out loss per noise level, not fixed by hand.
+- **A5. Clean-token prediction. Tested before deciding (user, 2026-12-09).** The network outputs its guess of the
+  clean code and the velocity is derived from it; the loss stays the velocity error, as in Atlas. Atlas follows JiT:
+  a velocity contains the noise, which the network must reproduce value by value, while a clean code is structured.
+  Our tokens are small (64 values against a width of 512), which argues against a gain; a possible link to the
+  shattering argues for a test: noise a small model fails to remove is independent from token to token, and
+  independent error between neighbours is what decodes as confetti. Two parts:
+  - *Free, with A4's measurement:* on the E1c 56k model, at each noise level, how much of the error of the model's
+    implied clean guess follows the input noise (unremoved noise) and how much is a wrong but smooth guess.
+  - *One arm (flag `j`):* the 30M control with clean-code output, 14k steps, beside the other arms, same control
+    (~3 units). The loss weight near the clean end is clamped as Atlas publishes it (0.05), taken from the paper,
+    not tuned.
+  - *Scaling follow-up, only if the 30M arm gains (user's hypothesis, 2026-12-09):* velocity output may be why size
+    paid little (G3: 30M to 100M +0.067 Dice, 100M to 300M +0.041; G5: steps paid twice as much). Test: 100M with
+    clean-code output against a 100M velocity control, both 14k steps on today's codes (G3's arms used the old codes
+    and are not comparable). Two readings are possible and the test separates them: size pays more with clean output
+    (the hypothesis), or the small model catches up with the big one and size pays less. Cost measured in the smoke
+    run and shown before it starts.
+- **A6. Shell guidance. Under review (2026-12-09).** Atlas drops its cameras in 10% of training samples and at
+  sampling pushes the prediction away from the camera-less one; without it the pose error rises (11.5 against 9.09)
+  and image error slightly. Its motive is a condition the model follows too loosely. Ours follows its condition:
+  G4 showed the shell is used, and the fault is neighbours disagreeing. Correction to the first draft: the completion
+  model has only seen windows with one side's shell hidden (cut between the 30th and 70th percentile), never a
+  window with no shell, so a guidance trial on it would run outside its training and prove little. A sound test
+  needs shell dropout in training (one flag, one arm).
+  **User's view (2026-12-09), kept open:** deep tissue should still carry the shell's influence, and the whole
+  shell should tell the rough person (age, sex, build), as a camera tells a view. What the code does today: a window
+  is given only the shell tokens inside its own radius (about 21 cm); age and sex come from the scan's record through
+  the source token, not from the shell; all skeleton tokens are given. **Noted experiment (local, no training):**
+  on the E1c 56k samples, agreement with the truth and pieces binned by depth below the skin (0-16, 16-32, 32-64,
+  64+ mm), generator against autoencoder (`E:/interior_data/c4/e1c/depth.py`, result `depth.json`). If the generator
+  falls off with depth while the autoencoder does not, the shell's influence fades inwards and guidance (or a
+  whole-shell summary token) has a motive; if not, the point stays not adopted.
+- **A7. Spread-out generation. Decided first (user, 2026-12-09); design in section 4b.** One unified model for
+  the whole body stays; what changes is the order of generation: tokens spread over the whole body first, then the
+  tokens between them. It is settled before the arms because it fixes what they train on.
+- **A8. The decoder. Under review (2026-12-09).** Atlas trains no decoder: it borrows a frozen image autoencoder
+  (FLUX.2) built on far more data than its own, whose decoder turns slightly wrong latents into clean pictures. We
+  have no such thing to borrow and train our own, so two questions are ours. (1) The floor: 978 pieces on true codes
+  against 372 in the truth, handled by the existing items (`ae-4mm-detail`, per-structure clean-up). (2) Tolerance:
+  the generator's codes are never exact, and a decoder that turns small code errors into stray pieces would make
+  the generator look worse than it is. **Noted check (local, no training):** true codes plus Gaussian noise on a
+  ladder of sizes up to the generator's measured code error, decoded, pieces counted. Pieces that rise steeply with
+  small noise mean the decoder amplifies; the remedy would be a decoder-only fine-tune on noised codes, costed then.
+  Note: our decoder is a transformer over the code grid, so a cell's output depends on its neighbours' codes.
+- **A9. Distillation with a critic. Under review (2026-12-09).** Atlas distils its finished model into an 8-step
+  student (from 50 steps, guidance baked in): the motive is speed. Two parts ride along. The student trains on its
+  own generated history, not on true context, which reduces drift on long rollouts (the paper says: reduces, does
+  not remove). And a small adversarial loss (weight 0.003, one real-or-generated verdict per sequence, pooled over
+  all its tokens). Speed is not our problem (32 steps of a 30M model; G4: one step nearly equals the full sample).
+  The adversarial part judges a whole sequence at once and at a small weight, so it is not a detector of local
+  confetti. The part that does meet us later is training on the model's own outputs: with A7, fill windows are
+  trained on true anchors but will be given generated ones, the mismatch v8 14.13 was meant for. To be taken up
+  with A7's gate (how much fill quality drops on generated anchors), not before. The critic on decoded output of the
+  first draft stays with F3.
+  **Decoder tolerance check for A8 queued (`E:/interior_data/c4/e1c/tolerance.py`).**
+
+Unchanged from v8 and the topic documents: the product and tissue target, the units autoencoder and its codes, shell
+and skeleton conditioning, windows of 4,000 tokens, the data and label tree, completion training and the EM plan, the
+head and body merge, the size decision (300M for the long run), and all infrastructure rules.
+
+## 4. A1 in detail: rotary position encoding
+
+### 4.1 What the code does today (read and measured 2026-12-08)
+
+- A window holds up to 4,000 interior tokens (16 mm apart, each carrying the 64 code values of its eight 8 mm cells),
+  the shell tokens inside the window's radius, up to 11 skeleton tokens and one source token, all in one sequence
+  (`body_flow.BodyFlow`).
+- Each interior and shell token's place enters once, summed into the token before layer 1: 32 random Fourier features
+  of its offset from the window centre (`fpos`), its bone segment (an embedding), and Fourier features of its
+  coordinates in that segment's frame (`fseg`).
+- Attention is the stock layer: 64 channels per head (8 heads at 30M), no position inside it.
+- **The position features are coarse.** Measured on a validation scan: a window's radius is about 21 cm (13 tokens);
+  the finest of the 32 features has a wavelength of about 18 cm (11 tokens); between two neighbouring tokens the
+  features turn by 7 degrees at the median and 19 degrees at most. So nothing in the input changes quickly enough to
+  separate a token from its neighbours sharply, and no later layer is told positions again.
+
+This last point is a second, simpler explanation of the same weakness, and it needs its own control: the fault may be
+the coarse features, not the absence of rotary encoding as such.
+
+### 4.2 The change
+
+In every layer, for every head, before the scores are computed:
+
+1. **Normalise** each token's query and key to unit length and multiply the score by one learned scale per head
+   (starting at the value that reproduces today's scale at the first step).
+2. **Rotate.** The head's 64 channels are 32 pairs, shared between the three axes as evenly as 32 allows. A pair with
+   rate w on the x axis is turned by the angle w times the token's x position; likewise for y and z. Queries and keys
+   get the same rotation. The score between two tokens then depends on their content and on their offset only.
+3. **Rates from the geometry, not tuned.** Wavelengths spaced geometrically from two token steps (the shortest the
+   grid can carry) to the window's diameter (measured per training set, as above). No other number is chosen.
+4. **Tokens without a place.** The source token is not rotated (angle zero), as Atlas does for text. A skeleton
+   token is rotated by its segment origin. Shell tokens are rotated like interior tokens.
+5. **Inputs.** The segment embedding and segment-frame coordinates stay: they say where in the body a token is, which
+   a relative encoding cannot. The window-offset features (`fpos`) stay in the first arm, so the arm changes one
+   thing.
+
+Cost: the same weights plus one scale per head; a few elementwise operations per layer; no extra attention memory.
+
+### 4.3 Arms
+
+All 30M from scratch, 14k steps, same data, seeds and scoring as E1b; control is E1b's `30m:x` (2,080 pieces, Dice
+0.479).
+
+| arm | flag | what changes | question |
+|---|---|---|---|
+| fine features | `u` | input features only: the same Fourier features with the wavelength range of 4.2 step 3 | were coarse features the fault? |
+| rotary, grid | `r` | 4.2, positions on the window's token grid | does position inside attention help? |
+
+### 4.4 Checks before any Colab time
+
+- **Same model when switched off:** with zero angles and no normalisation the new layer matches the old one to 1e-6.
+- **Shift test:** with the window-offset input removed, moving every token by the same offset leaves the output
+  unchanged (to rounding). This is the property the explainer page shows; here it is tested on the real layer.
+- **Local run on CPU:** a tiny model for a few hundred steps, loss falling, a checkpoint saved and resumed.
+- **Attention reach, on the existing model** (`e1b_flow/30m_x`, local, no training): per layer, the share of each
+  token's attention that falls on tokens within one and two grid steps, against the share those tokens would get by
+  chance. If today's model already attends locally, A1 is less likely to help and we know before paying for it. The
+  same measure is taken on each arm afterwards.
+
+### 4.5 Scoring and the gate
+
+Dice, pieces per window, held-out loss, the completion test, attention reach, and slice pictures of the same two
+validation windows, on the 130 validation windows. A1 is adopted if the best arm's piece count falls and its Dice does
+not, both outside the paired bootstrap interval over windows. If `u` alone closes the gap, the cheaper fix is kept and
+rotary is retested on top of it.
+
+### 4.6 Cost and order
+
+| step | where | time | units |
+|---|---|---|---|
+| code, the four checks of 4.4 | local | – | 0 |
+| smoke: 300 steps per arm (step time, memory) | Colab T4 or L4 | ~0.3 h | <1 |
+| two arms, 14k steps, side by side | Colab L4 | ~3 h | ~6 |
+
+E1c finished on 2026-12-08, so Colab is free for the arms once the local checks pass.
+
+## 4b. A7 in detail: spread-out generation (draft for review)
+
+**Atlas's motive, and ours.** A scene has more views than the model's context holds. Walking order forgets what left
+the window and drifts (LPIPS 0.839 at 2,048 views); far-apart keyframes first, then the stretches between them, each
+tied to the same keyframes, does not (0.219). A body likewise has more tokens than a window holds.
+
+**Measured (103 scans of the cache, 16 mm tokens).**
+
+| | tokens in the scan | on every 2nd cell per axis | on every 4th |
+|---|---|---|---|
+| median scan (32 cm long) | 5,556 | 718 | 96 |
+| 90th percentile (67 cm) | 12,261 | 1,538 | 199 |
+| largest (83 cm) | 16,381 | 2,105 | 281 |
+
+A window holds 4,000. So the every-2nd lattice of any scan we have fits one pass, and of a whole adult body
+(estimated 35-40k tokens, about 4,500 on the lattice) nearly does; the every-4th lattice always does.
+
+**Generation, two passes of the same model.**
+1. *Anchors:* the lattice tokens of the whole body in one pass, from noise at one shared level, given the shell
+   (subsampled the same way) and all skeleton tokens. This pass sees the whole person at once.
+2. *Fill:* windows of 4,000 as today. Inside each, the anchor tokens are clean and the rest start from noise at one
+   shared level; anchors beyond the window's radius are also given as clean context while the budget allows.
+   Windows no longer depend on each other, only on the anchors, so there is no chain to drift along.
+
+**Training, same model, three kinds of window** (shares to be set by held-out loss, not by hand):
+plain windows as today; anchor passes (lattice tokens of the whole scan, one level); fill windows (lattice tokens
+clean, the rest one level). All three are "one noise level per generated set, clean context", so A3 holds
+throughout, and the completion windows of E2 stay as they are.
+
+**What it changes in the other steps.**
+- A1: the rotary wavelengths must reach the body's length, not the window's diameter (two token steps up to the
+  longest scan), because the anchor pass spans the whole scan; the fine input features likewise.
+- A3: becomes the rule for all three kinds of window; its arm trains them together.
+- A6 and the user's point on the shell: the anchor pass and the far anchors give every window whole-person context,
+  which a window lacks today (shell only within 21 cm).
+
+**How Atlas picks its first pass (App. A.5, B; read 2026-12-09).** Nothing is learned or judged from content at
+generation: keyframes are spread evenly along the given camera path, and visited most-distant-first (bit reversal);
+32 keyframes do as well as 64 at 1,024 views. In training, keyframes are picked by farthest-point sampling (start
+at a random frame, keep adding the frame that overlaps least with those chosen), and the number of keyframes before
+the fill is drawn at random over a wide range, so the model meets many spacings. Two differences from the draft
+above: Atlas generates its keyframes one after another, each seeing the earlier ones, where we can generate all
+anchors jointly; and an Atlas keyframe is a whole picture, coherent in itself, where our anchor is one lone token.
+Taken over: anchors by farthest-point sampling over the body's tokens from a random start, with the anchor count
+drawn at random in training, instead of a fixed lattice; an even spread at generation.
+
+**Anchor shape (user, 2026-12-09).** Kept as drafted, leaning to small blocks of neighbouring tokens over lone
+tokens; the free check below decides.
+
+**Open questions for the review.** Lattice of every 2nd cell only, or every 4th then every 2nd for whole bodies;
+whether anchor codes (a token's own 16 mm cell, generated without its neighbours) decode well enough to hold a fill
+window together, which a free check answers: decode truth anchors alone and score them.
+
+**Gate.** Whole scans assembled by anchors then fill, against the same scans assembled window by window in chain
+order: Dice, pieces, and pieces crossing window borders. Shown as slices of a whole scan.
+
+## 5. Order of experiments, by what depends on what (2026-12-09)
+
+Status of the nine points: A1 adopted (two arms); A2 noted, not adopted; A3 adopted (one arm); A4 on hold behind a
+measurement; A5 test first; A6 open; A7 decided first, design drafted; A8 check queued; A9 not for now.
+
+### Stage 0. Free measurements (local, no training). They decide things, so they come first.
+
+| # | measurement | on | decides |
+|---|---|---|---|
+| M1 | decoder tolerance: true codes plus error up to the generator's own size, decoded, pieces counted (`tolerance.py`) | autoencoder | **A8, and how every later piece count is read.** If the decoder amplifies small errors, a decoder-only fine-tune on noised codes is costed and, once done, all arms are rescored with it (their checkpoints stay valid). |
+| M2 | anchors decoded without their neighbours, lone tokens against small blocks (`anchors.py`) | autoencoder | **A7's anchor shape**, which fixes the training masks of stage 2. |
+| M3 | noise ladder: true windows noised to a level, denoised from there, pieces and Dice per level; the error split into leftover noise and smooth wrong guesses | E1c 56k model | **A4** (adopt only if shattering starts at heavy noise); **early evidence for A5** (leftover noise supports clean output); says whether refinement steps are the weak part (A3). |
+| M4 | agreement and pieces by depth below the skin (`depth.py`) | E1c 56k samples | **A6** (a fall-off with depth gives guidance or a whole-shell summary a motive). |
+| M5 | attention reach of the existing layers | E1b 14k model | early evidence for **A1**; not a gate. |
+
+### Stage 1. Single changes, 30M, 14k steps, one shared control (E1b `30m:x`). ~12 units.
+
+| arm | point | depends on |
+|---|---|---|
+| `u` fine input features | A1 | nothing |
+| `r` rotary on the grid | A1 | A7's decision only through its range: wavelengths reach the body's length |
+| `o` one noise level | A3 | nothing |
+| `j` clean-code output | A5 | nothing (M3 tells early what to expect) |
+
+Each arm changes one thing, so each gain is attributable. They run together. If M3 supports A4, its arm joins here;
+if M4 supports A6, a shell-dropout arm joins here.
+
+### Stage 2. Spread-out generation (A7), on the winners of stage 1 combined.
+
+One 30M run with the three kinds of window of section 4b (plain, anchor pass, fill), anchors shaped as M2 decides.
+Depends on: A3's result (its rule is the rule of all three kinds), A1's winner, M2.
+Gate: whole scans assembled by anchors then fill against chain order. The same test measures the drop from true
+to generated anchors, which decides **A9's own-output training**.
+
+### Stage 3. Size (A5's follow-up). Runs beside stage 2; depends only on arm `j` gaining.
+
+100M pair, clean output against velocity, 14k steps: does size pay more or less with clean output. Decides the size
+of the long run.
+
+### Stage 4. The long run (asked first, with a cost table).
+
+The recipe that survived stages 1 to 3, at the size stage 3 supports and at least E1c's length; then the first
+completion round. Waits for the head and body merge (decision 3).
+
+### Which findings carry forward
+
+| finding | used by |
+|---|---|
+| E1c: steps remove a third of the pieces, flat at the end | length of every later run; the long run |
+| E1 / E1c: body coordinates give nothing on plain generation | A1 on the grid only |
+| E2 / E1c: completion with a clean visible side works (0.93) | A3; the fill pass of A7 |
+| G4: one step nearly equals the full sample | read together with M3 for A4 and A3 |
+| G5 / G3: steps paid twice what size paid | stage 3 retests it under clean output |
+| G6: per-token losses do not fix confetti | A9's critic stays with F3 |
+| M1 | reading of all piece counts; A8's remedy |
+| M2 | masks of stage 2 |
+| M3 | A4; expectation for `j` and `o` |
+| M4 | A6 |
+| stage 1 winners | the recipe of stage 2 |
+| stage 2 gate | A9 own-output training; how whole bodies are assembled |
+| stage 3 | size of the long run |
+
+## 6. Risks
+
+- The rotary result on the explainer page is a worked example, not a measurement of our model. Our model may already
+  attend to its neighbours; A1 is the measurement.
+- A3 gives up per-token noise, which the plan relied on for joining windows. If joined windows drift, Atlas's own
+  answer is training on the model's own outputs, which is close to the EM step we already plan.
+- The parts may not add. The combined run after the single steps exists to find that out on the small model.
+- 978 pieces from the autoencoder remain whatever the generator does (A8).
+
+## 7. Decisions for the user
+
+1. ~~Per-token noise (v8 14.13)~~ Agreed 2026-12-09: A3 is a step, tested by one arm with one noise level only.
+2. ~~Body coordinates as the rotated positions~~ Decided 2026-12-09: grid positions only; A1 has two arms (`u`, `r`).
+3. **Order against the head and body merge.** A1–A7 run on today's body codes while U2–U4 are prepared; the long 300M run waits for
+   both. Agree?
