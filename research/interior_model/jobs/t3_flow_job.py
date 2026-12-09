@@ -40,7 +40,8 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         whole validation scans (NWHOLE of them): anchors then fill, the same with true anchors, the same without far
         anchors, windows in chain order (each given what is already generated), and independent windows; Dice, pieces,
         and agreement at window seams against away from them. WHOLE=1 runs the chain and independent assemblies for
-        an arm without s
+        an arm without s. Both also assemble outside in, ring by ring from the shell, each window given the rings
+        already made (onion: after an anchor pass, s arms only; onion_plain: without anchors). WHOLE_MODES picks them
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
