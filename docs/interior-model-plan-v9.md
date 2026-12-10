@@ -1,6 +1,8 @@
 # Interior model: design v9 (the generator recipe)
 
-**Status, 2026-12-08. Draft for review; nothing in it has been trained yet.** v8
+**Status, 2026-12-10. Stages 0 to 2 done (results in section 5); the recipe for the long run is rotary + noise-heavy
+(A1 `r`, A4 `h`) with one noise level only in its mixed form (A3); next: the decoder (A8) and a whole-body first
+sketch for A7. First drafted 2026-12-08.** v8
 ([archive/interior-model-plan-v8.md](archive/interior-model-plan-v8.md)) was the last numbered plan. Since 2026-12-05
 the plan has lived in topic documents: [plan-generator-scaling.md](plan-generator-scaling.md),
 [plan-unify-head-body.md](plan-unify-head-body.md), [plan-body-compartments.md](plan-body-compartments.md),
@@ -298,8 +300,11 @@ order: Dice, pieces, and pieces crossing window borders. Shown as slices of a wh
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
-Status of the nine points: A1 adopted (two arms); A2 noted, not adopted; A3 adopted (one arm); A4 on hold behind a
-measurement; A5 test first; A6 open; A7 decided first, design drafted; A8 check queued; A9 not for now.
+Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
+adopted; **A3 adopted in its mixed form only** (one level for the generated tokens, clean known context; not one level
+for every window); **A4 adopted** (arm `h`); **A5 dropped** (arm `j` worse, so stage 3's 100M pair is dropped); A6
+open; **A7 built and tested: the idea holds, its anchor pass does not yet** (stage 2 result); A8 next (section 5,
+"A8 proposal"); A9 not for now.
 
 ### Stage 0. Free measurements (local, no training). They decide things, so they come first.
 
@@ -406,6 +411,32 @@ in the later steps and magnified by the decoder (A8, A5, A3). A4 gets an arm; th
 Each arm changes one thing, so each gain is attributable. They run together. If M3 supports A4, its arm joins here;
 if M4 supports A6, a shell-dropout arm joins here.
 
+**Stage 1 result (2026-12-09, 130 windows; all arms 30M, 14k steps, 1,074 training scans, B 4, W 4,000, AdamW 2e-4,
+seed 0; results `v9_arms/` in the private dataset).** Each arm changes one thing against E1b `30m:x`:
+
+| arm | Dice | pieces | set accuracy | held-out loss | completion Dice |
+|---|---|---|---|---|---|
+| control `x` | 0.479 | 2,080 | 0.634 | 0.406 | 0.372 |
+| `u` fine input features | 0.481 | 2,094 | 0.639 | 0.403 | 0.367 |
+| `r` rotary + QK-norm | 0.480 | **1,784** | 0.634 | **0.351** | 0.373 |
+| `o` one noise level always | 0.498 | 2,133 | 0.652 | – | **0.210** |
+| `j` clean-code output | 0.448 | 3,047 | 0.592 | – | 0.330 |
+| `h` noise-heavy levels (median t 0.17) | **0.529** | 2,339 | **0.670** | 0.476 | 0.387 |
+| `rh` (combined) | 0.529 | 2,075 | 0.668 | – | **0.435** |
+| `rho` (combined) | 0.537 | 2,152 | 0.677 | – | 0.375 |
+
+- **A4 (`h`) is the gain:** Dice up in every region. M3 said the layout is settled before t = 0.25; drawing levels
+  there trains exactly that part.
+- **A1 (`r`) is the cleanup:** no Dice, but the lowest held-out loss and a seventh fewer pieces. With `h` the Dice
+  gains do not add, the piece cut does (2,075 against 2,339), and completion is the best so far. **`rh` is the recipe.**
+- **A3 (`o`)** gains a little and wrecks completion, which needs clean known tokens beside noisy ones. Kept only as
+  one level for the generated tokens with clean context.
+- **A5 (`j`)** is worse on everything; our 64-value tokens are small, Atlas's motive (wide tokens) does not hold.
+- Per-arm checks (`v9_arm_checks/`): every arm is good in the outer 16 mm (0.77-0.79 agreement) and drops to 0.55-0.62
+  below; noise-heavy arms lift the deep bands most; rotary cuts pieces per litre at every depth (`rh` 9-14% below
+  `h`). The 56k E1c control (Dice 0.556, 1,411 pieces) still beats every 14k arm: length stays the largest single
+  factor. The attention check does not apply to rotary models (it does not rotate) and is not read for them.
+
 ### Stage 2. Spread-out generation (A7), on the winners of stage 1 combined.
 
 One 30M run with the three kinds of window of section 4b (plain, anchor pass, fill), anchors shaped as M2 decides.
@@ -413,7 +444,58 @@ Depends on: A3's result (its rule is the rule of all three kinds), A1's winner, 
 Gate: whole scans assembled by anchors then fill against chain order. The same test measures the drop from true
 to generated anchors, which decides **A9's own-output training**.
 
-### Stage 3. Size (A5's follow-up). Runs beside stage 2; depends only on arm `j` gaining.
+**Stage 2 result (2026-12-10, 16 whole validation scans, 3-4 windows each; `v9_arms/30m_rhs`, `v9_whole/`).** Arm
+`rhs` = `rh` + A7 as built in section 4b (thirds of plain, anchor-pass and fill windows; anchors 2x2x2 blocks by
+farthest-point sampling, share 1/64 to 1/8; no loss on clean tokens). On plain windows it equals `rh` (Dice 0.528),
+so the extra window kinds cost nothing. Whole scans:
+
+| assembly | model | Dice | pieces | share at seams | accuracy at seams / inside |
+|---|---|---|---|---|---|
+| anchors then fill, **true anchors** | `rhs` | **0.659** | 3,273 | 12% | 0.817 / 0.798 |
+| independent windows | `rh` | 0.569 | 3,000 | 10% | 0.692 / 0.715 |
+| chain (each window given the earlier ones) | `rh` | 0.557 | 2,898 | 8% | 0.633 / 0.711 |
+| anchors then fill, nearby anchors only | `rhs` | 0.546 | 3,221 | 10% | 0.696 / 0.696 |
+| anchors then fill, generated anchors | `rhs` | 0.536 | 3,274 | 12% | 0.717 / 0.694 |
+| outside in, rings from the shell (user's idea, 2026-12-09) | `rh` | 0.531 | 2,879 | 86% | 0.642 / 0.930 |
+| outside in, after an anchor pass | `rhs` | 0.510 | 3,430 | 91% | 0.652 / 0.933 |
+
+- **Anchors are worth 0.10 Dice when right, and our anchor pass does not make them right.** The weak part is the
+  first sketch of the body, not the fill and not the seams (at 3-4 windows per scan only ~10% of tokens are at a
+  seam, and independent windows already do well there).
+- **Outside in** makes each ring well inside (0.93) but puts 85-90% of tokens on a ring boundary (0.64). Not adopted;
+  a model trained on ring context would still pay for the boundaries. Neither model had seen ring context, so this
+  is a first look, not a final verdict.
+- **Research (interior-research session, 2026-12-10, `side-session-notes/.../coarse-global-layout-research.md`):**
+  reliable first stages see the whole object at once at low resolution (MAISI, XCube, PDD, Lumiere); coarse layouts
+  built patch by patch (LT3SD, SemCity, BlockFusion) show our anchor-pass errors. The second stage is made robust by
+  training it on noised coarse input with the noise level given (Cascaded Diffusion, Pyramidal Flow), then on its
+  own outputs (Diffusion Forcing, Self Forcing). **Next for A7: one window holding the whole body at 48-64 mm tokens
+  (2,000-4,000 tokens) as the anchor pass; fill trained on noised anchors.** Plan to be shown before building.
+
+**A8 proposal (2026-12-10, for review; nothing built).** What the decoder is (`body_ae.py`): 8 transformer blocks over
+the 16 mm code grid, then each token is unpacked to 32 channels per 2 mm voxel, one 3x3x3 convolution, and a 1x1 head
+to the leaves. So almost all of its spatial reasoning is at 16 mm; at voxel level it has one small smoothing step.
+Two faults to treat separately: the floor (978 pieces on true codes, truth 372) and amplification (M1: a quarter of
+the generator's error, scattered, already gives 1,816).
+
+1. **Measure first (local, no GPU job).** Size of every stray piece from the autoencoder on true codes and from `rh`
+   samples, against the truth's own piece sizes per structure. If the extra pieces are mostly a few voxels, step 2
+   removes most of the floor for free.
+2. **Clean-up after decoding (no training).** Pieces smaller than the truth's own smallest pieces of that structure
+   (a size taken from the training labels, per structure, not set by hand) are given to their neighbours.
+3. **Decoder-only fine-tune on imperfect codes.** Encoder frozen, so the codes, the generator checkpoints and every
+   arm stay valid; only decoding changes. Training codes: true codes (so clean Dice holds), true codes plus scattered
+   error up to the size M1/M3 measured, and the generator's own clean guesses on noised true windows (the real error
+   shape), each with the truth labels as target. The same idea as the image models' decoder fine-tunes on their
+   generators' latents. It can remove confetti; it cannot fix wrong layout (Dice), which stays the generator's job.
+4. **Only if 3 levels off:** a stronger voxel-level part (a few convolution blocks at 4 and 2 mm, as Atlas's
+   convolutional decoder). On clean codes a deeper 2 mm refiner lost before (finer-tokens test), so it is tried only
+   with the noisy-code training of 3, where it has a reason to help.
+
+Gate: clean-code Dice not below 0.98; pieces on true codes, on codes + 1/4 scattered error, and on `rh` samples; then
+all arms rescored with the new decoder. Smoke on a small card first; cost shown before the full run.
+
+### Stage 3. Size (A5's follow-up). Dropped 2026-12-10: arm `j` lost, so there is nothing to scale.
 
 100M pair, clean output against velocity, 14k steps: does size pay more or less with clean output. Decides the size
 of the long run.
@@ -449,6 +531,8 @@ completion round. Waits for the head and body merge (decision 3).
   answer is training on the model's own outputs, which is close to the EM step we already plan.
 - The parts may not add. The combined run after the single steps exists to find that out on the small model.
 - 978 pieces from the autoencoder remain whatever the generator does (A8).
+- The whole-body sketch for A7 is a new model at a new token size; if pooled 16 mm codes do not reconstruct a
+  coarse body, a small coarse autoencoder is needed first.
 
 ## 7. Decisions for the user
 
