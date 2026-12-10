@@ -298,6 +298,29 @@ window together, which a free check answers: decode truth anchors alone and scor
 **Gate.** Whole scans assembled by anchors then fill, against the same scans assembled window by window in chain
 order: Dice, pieces, and pieces crossing window borders. Shown as slices of a whole scan.
 
+**Body-shaped grid instead of cubes (user's idea, 2026-12-10; tried locally, not adopted).** The skin surface is
+meshed and simplified; from each vertex a path runs inward along the rise of the skin distance to the body's centre
+lines (skeleton of the closed body outline; cut faces of the scan are not skin). Each triangle stacked over K layers
+of depth u = d_skin / (d_skin + d_centre) gives prisms, three tetrahedra each. A voxel's new address is (surface
+patch above it, layer). Tested on 3 held-out scans at 4 mm (`tetcoord.py`, results in `v9_tetcoord/`): each cell
+keeps its most common label and the labels are put back, against cubes with the same number of cells.
+
+| | body grid | cubes, same cell count |
+|---|---|---|
+| Dice, 3 scans (K from the data) | 0.777 / 0.535 / 0.547 | 0.809 / 0.703 / 0.708 |
+| Dice, large scan, K = 1 / 3 / 6 / 10 at ~12-14k cells | 0.48 / 0.57 / 0.62 / 0.62 | 0.71-0.72 |
+| inverted tetrahedra | 12-26% | none |
+| tissue explained by depth (normalised mutual information): u against plain mm | 0.164 / 0.117 / 0.124 | 0.161 / 0.119 / 0.183 |
+
+- The paths converge on the centre lines, so deep cells are long wedges that cut across organs; the trunk's organs
+  are not arranged by depth from the skin. Cubes win on every trunk organ.
+- The body grid ties or wins only in **limbs** (arm and thigh bones and muscles) and on the fat layer at 10 layers:
+  tubes are arranged by depth from a centre line.
+- Inverted tetrahedra (where paths cross at folds such as armpits) would need untangling before any use as a mesh.
+- Depth to the centre lines explains tissue no better than depth in mm, which the skin-distance arm (`rhg`) already
+  gave the model, for no gain.
+- Kept for later: a body-shaped grid for **limbs only**, when the limb data (D2) is used.
+
 ## 4c. Whole-body first sketch: build plan (2026-12-10, for review)
 
 **Why.** Stage 2 showed true anchors are worth 0.10 Dice on whole scans, but our anchor pass (scattered 16 mm blocks)
