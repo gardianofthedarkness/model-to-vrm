@@ -564,6 +564,20 @@ Colab card, 2k steps, VRAM and step time profiled, no ask; (c) the two arms on a
 token may train slower than codes (the smoke run's loss curve shows it); analog bits may blur thin structures (the
 depth and thin scores show it); a decoder-free model loses the free re-use of our codes for other heads.
 
+**A10 smoke result (2026-12-10, `v9_lf_smoke/30m_rhL25`, A100, 2,000 steps; stopped there).**
+
+| at 2,000 steps | `rh` | `rhL25` |
+|---|---|---|
+| sampled Dice (18 windows) | 0.388 | 0.360 |
+| held-out code loss | 0.700 | 0.968 |
+| detail from true codes: Dice / pieces | decoder 0.985 / 834 | 0.773 / 9,411 |
+| seconds per step / peak GB | 0.21 / 7.5 | 1.07-1.22 / 10.4 |
+
+Detail steps 4 / 8 / 16 / 32 (true codes): Dice 0.782 / 0.787 / 0.789 / 0.789, so 8 are enough. The codes learn
+slower (half the steps are detail steps), the generated detail is far below the decoder and much noisier, and a step
+costs 5x (the bit tensors are built on the CPU). With the A8 result (pieces are cosmetic, the gap is layout), there is
+no reason to expect a Dice gain from 14k steps: the full arms are not run. A10 is shelved; code kept behind flag `L`.
+
 ### Stage 3. Size (A5's follow-up). Dropped 2026-12-10: arm `j` lost, so there is nothing to scale.
 
 100M pair, clean output against velocity, 14k steps: does size pay more or less with clean output. Decides the size
