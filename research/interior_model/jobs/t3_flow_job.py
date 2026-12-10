@@ -29,6 +29,14 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         u = fine position features at the input (wavelengths from two token steps to the longest training scan)
         r = rotary position on x, y, z in every attention layer, normalised queries and keys (same wavelength range)
         o = one noise level per window on every step (the control gives every token its own level on half the steps)
+        L<k> = latent forcing (plan v9 A10): each token also carries its 2 mm voxel labels (sign bits), generated after the
+            codes; no decoder in sampling. Half the steps are code steps (detail pure noise, code loss as before), half
+            detail steps (detail time uniform, per token on half of them as the codes; codes at time 1 - k/100 * U, so
+            L0 = clean codes, L25 = codes up to 25% noised). Detail loss: clean-detail prediction weighted as a
+            velocity (Baade et al. 2026, floor 1/3), unknown voxels free; its weight = running code loss / running
+            detail loss over the first 500 steps, then fixed. Scoring: the detail is generated from the sampled codes
+            (DETAIL_STEPS, 16), and also from the true codes (the decoder's own test); DETAIL_LADDER (e.g. 4,8,16,32)
+            scores the true-code detail at several step counts on the first NLAD windows (8)
         j = the network outputs the clean code; the velocity, and so the loss and the sampler, are derived from it.
             Its loss is weighted 1 / max(1 - t, 0.05)^2 by construction, so its loss values are not comparable with
             the other arms'; the sampled scores are
@@ -77,7 +85,7 @@ def region_centres(sc, segs):
 
 def arm_main(arm, sp, out):
     import torch
-    from body_flow import BodyFlow, Scan, window, batch
+    from body_flow import BodyFlow, Scan, window, batch, to_bits, from_bits, token_detail, DBITS
     from body_ae import BodyAE, decode_grid, scores, token_features, set_loss
     from t3_encode_job import ungroup_into
     size, flags = (arm.split(':') + [''])[:2]; d, layers = SIZES[size]; dev = 'cuda' if torch.cuda.is_available() else 'cpu'; AMP = torch.bfloat16 if dev == 'cpu' or torch.cuda.is_bf16_supported() else torch.float16
@@ -103,10 +111,13 @@ def arm_main(arm, sp, out):
         nt = np.bincount(t, minlength=NT); npd = np.bincount(p, minlength=NT); tp = np.bincount(t[t == p], minlength=NT)
         return [round(float(2 * tp[c] / (nt[c] + npd[c])), 4) for c in np.flatnonzero(nt >= 10)]
     mean, std = np.array(st['mean'], np.float32), np.array(st['std'], np.float32)
-    import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
+    import re
+    HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
     CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
     AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
+    LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
+    assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
     BCO = None
     if BC:
         from body_coords import BodyCoords
@@ -121,9 +132,17 @@ def arm_main(arm, sp, out):
     ck = torch.load(sp['aef'], map_location=dev, weights_only=False)
     ae = BodyAE(ck['NT'], ck['nout'], C=ck['C'], P=ck['P'], d=ck['d'], depth=ck['depth'], curve=ck['curve'], nref=ck.get('nref', 1)).to(dev); ae.load_state_dict(ck['state_dict']); ae.eval()
     for p_ in ae.parameters(): p_.requires_grad_(False)
+    DET = os.path.join(os.environ.get('DET_DIR', '/tmp/det_v1'))
+    def det_of(c, z):
+        """the scan's per-token 2 mm labels (N, 512) uint8, made once from its nodes and kept on disk, mapped"""
+        f = os.path.join(DET, c + '.npy')
+        if not os.path.exists(f):
+            os.makedirs(DET, exist_ok=True); np.save(f + '.tmp.npy', token_detail(z['nodes'], z['idx'].astype(np.int64), lot, NONE)); os.replace(f + '.tmp.npy', f)
+        return np.load(f, mmap_mode='r')
     def load_scan(c):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
+        if LF: sc.det = det_of(c, z)
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
         return with_body(fit_feat(sc))
     def fit_feat(sc):
@@ -161,7 +180,7 @@ def arm_main(arm, sp, out):
     draw = lambda r_, n_: (r_.random(n_) if TQ is None else TQ(r_.random(n_))).astype(np.float32)
     RL = (2 * TOKEN_STEP, float(max(np.linalg.norm(s_.cen.max(0) - s_.cen.min(0)) for s_ in SC)))      # shortest and longest wavelength: two token steps, the longest training scan
     if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -177,6 +196,7 @@ def arm_main(arm, sp, out):
     elif c0 is not None and 'opt' in c0 and c0['step'] < S: base = sb if c0['sched']['total_steps'] + sb > c0['step'] else c0['step']
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S - base, pct_start=0.05)
     LAM = [c0.get('lam_d') if c0 is not None and c0.get('arm') == arm else None]; NODES = {}
+    LV = dict(lam=c0.get('lam_v') if c0 is not None and c0.get('arm') == arm else None, c=[], d=[])
     Ut = torch.tensor(U, device=dev); MEAN_t, STD_t = torch.tensor(mean, device=dev), torch.tensor(std, device=dev)
     def nodes_of(sc):
         if sc.case not in NODES:
@@ -214,7 +234,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -241,6 +261,22 @@ def arm_main(arm, sp, out):
         import cc3d
         a = np.where(win & (pred >= 0) & (pred != OUTL), pred + 1, 0).astype(np.uint16)
         return int(cc3d.connected_components(a, connectivity=26, return_N=True)[1])
+    def detail_sample(sc, ii, ss, cc, z, srng, steps):
+        """latent forcing, second phase: the window's codes held at z (normalised), the detail from noise in `steps`
+        Euler steps on the clean-detail output; returns (n, 512) decoder classes"""
+        n = len(ii); x = srng.standard_normal((n, 512 * DBITS)).astype(np.float32); one = np.ones(n, np.float32)
+        with torch.no_grad():
+            for k in range(steps):
+                b = batch([(sc, ii, ss, cc, z, one)], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                b['xt'] = torch.tensor(x, device=dev)[None]; b['tv'] = torch.full((1, n), k / steps, device=dev)
+                with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): fl(b)
+                xh = fl.detail.float()[0].cpu().numpy(); x = x + (xh - x) / (1 - k / steps) / steps
+        return from_bits(x.reshape(n, 512, DBITS), NL)
+    def place_detail(cls, idx, lo, shape):
+        """per-token 8x8x8 classes into the window's box; voxels of no token are outside"""
+        X, Y, Z = (q // 8 for q in shape); vol = np.full((X, 8, Y, 8, Z, 8), OUTL, np.int64); li = idx - lo
+        vol[li[:, 0], :, li[:, 1], :, li[:, 2], :] = cls.reshape(-1, 8, 8, 8); return vol.reshape(X * 8, Y * 8, Z * 8)
+    LADW = [0]
     def sample_eval(scans, keep=False, cov=False, hint=True):
         """sampled windows per region, decoded in the window's box; Dice per leaf vs truth, autoencoder decoding as ceiling.
         cov: on the scans' covered copies (extended grid), plus the share of cover voxels decoded as tissue; hint=False
@@ -261,12 +297,24 @@ def arm_main(arm, sp, out):
                 idx = sc.idx[ii].astype(np.int64); lo = idx.min(0); hi = idx.max(0) + 1
                 g = grid.copy(); ungroup_into(g, sc.idx[ii], zs)
                 box = tuple(slice(2 * a, 2 * b) for a, b in zip(lo, hi)); vbox = tuple(slice(8 * a, 8 * b) for a, b in zip(lo, hi))
-                pg = decode_grid(ae, torch.tensor(g[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64); pr = decode_grid(ae, torch.tensor(grid[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
+                pr = decode_grid(ae, torch.tensor(grid[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
+                if LF:                                                                    # the detail generated, no decoder; and from the true codes (the decoder's own test)
+                    pg = place_detail(detail_sample(sc, ii, ss, cc, zs, srng, E('DETAIL_STEPS', 16)), idx, lo, pr.shape)
+                    pt = place_detail(detail_sample(sc, ii, ss, cc, sc.z1[ii], srng, E('DETAIL_STEPS', 16)), idx, lo, pr.shape)
+                else: pg = decode_grid(ae, torch.tensor(g[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
                 win = np.zeros(nodes[vbox].shape, bool); li = idx - lo
                 for a in li: win[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
                 tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
                 sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
                 res['%s|%s' % (c, r)] = dict(tokens=len(ii), pieces=[npieces(pg, win), npieces(pr, win), npieces(np.where(tg == NONE, -1, lot[np.minimum(tg, NT - 1)]), win)], coarse=coarse(pg, tg), set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'], dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+                if LF:
+                    st_ = scores(pt[tuple(slice(0, q) for q in tg.shape)], tg, U, lot, NL, NONE); kk = res['%s|%s' % (c, r)]
+                    kk.update(true_detail=dict(dice=float(np.mean([st_['dice'][q] for q in both if q in st_['dice']])), set_acc=st_['set_acc'], pieces=npieces(pt[tuple(slice(0, q) for q in tg.shape)], win)))
+                    if keep and os.environ.get('DETAIL_LADDER') and LADW[0] < E('NLAD', 8):
+                        LADW[0] += 1; kk['ladder'] = {}
+                        for ns in [int(q) for q in os.environ['DETAIL_LADDER'].split(',')]:
+                            pq = place_detail(detail_sample(sc, ii, ss, cc, sc.z1[ii], np.random.default_rng(5), ns), idx, lo, pr.shape)[tuple(slice(0, q) for q in tg.shape)]
+                            sq = scores(pq, tg, U, lot, NL, NONE); kk['ladder'][ns] = [float(np.mean([sq['dice'][q] for q in both if q in sq['dice']])), npieces(pq, win)]
                 if cover is not None:
                     cw = cover[vbox] & win; res['%s|%s' % (c, r)].update(cover_vox=int(cw.sum()), cover_tissue=int((pg[cw] != OUTL).sum()), cover_tissue_ae=int((pr[cw] != OUTL).sum()))
                 if keep: kept['%s|%s' % (c, r)] = np.c_[sc.idx[ii], zs].astype(np.float16)
@@ -277,6 +325,10 @@ def arm_main(arm, sp, out):
                         set_acc=float(np.mean([res[k]['set_acc'] for k in keys])) if keys else None)
         summ = dict(all=agg(list(res)), **{r: agg([k for k in res if k.endswith('|' + r)]) for r in REGIONS})
         if res: summ['all'].update(pieces=float(np.mean([v['pieces'][0] for v in res.values()])), pieces_ae=float(np.mean([v['pieces'][1] for v in res.values()])), pieces_truth=float(np.mean([v['pieces'][2] for v in res.values()])))
+        if res and LF:
+            summ['all'].update({'true_detail_' + q: float(np.mean([v['true_detail'][q] for v in res.values()])) for q in ('dice', 'set_acc', 'pieces')})
+            lw = [v['ladder'] for v in res.values() if 'ladder' in v]
+            if lw: summ['all']['detail_ladder'] = {str(ns): [float(np.mean([w[ns][0] for w in lw])), float(np.mean([w[ns][1] for w in lw]))] for ns in lw[0]}
         if res and any(res[k].get('coarse') for k in res): summ['all']['dice_coarse'] = float(np.mean([v for k in res for v in res[k]['coarse']]))
         if cov:
             n = sum(v.get('cover_vox', 0) for v in res.values())
@@ -409,12 +461,30 @@ def arm_main(arm, sp, out):
             t = draw(rng, len(ii)) if rng.random() < (0.0 if 'o' in flags else 0.5) else np.full(len(ii), draw(rng, 1)[0], np.float32)
             if hid is not None and rng.random() < 0.5: t[~hid] = 1.0                    # completing: the visible side is known
             items.append((sc, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t))
+        DP = LF and rng.random() < 0.5                                                    # latent forcing: a detail step
+        if DP:
+            for q, it in enumerate(items): it[5][:] = (1.0 - BETA * rng.random(len(it[1]))).astype(np.float32)
         b = batch(items, dev); m = b['mask_i'].clone()
+        if LF:
+            N_ = b['zt'].shape[1]; X1 = np.zeros((len(items), N_, 512 * DBITS), np.float32); TV = np.zeros((len(items), N_), np.float32)
+            for q, (sc, ii, *_r) in enumerate(items):
+                X1[q, :len(ii)] = to_bits(np.asarray(sc.det[np.sort(ii)])[np.argsort(np.argsort(ii))]).reshape(len(ii), -1)
+                if DP: TV[q, :len(ii)] = rng.random(len(ii)) if rng.random() < 0.5 else rng.random()
+            x1 = torch.tensor(X1, device=dev); tv = torch.tensor(TV, device=dev)[..., None]
+            b['xt'] = (1 - tv) * torch.randn_like(x1) + tv * x1; b['tv'] = tv[..., 0]; kb = (x1 != 0) & b['mask_i'][..., None]
+            if DP: m &= torch.zeros_like(m)                                                # codes at or near clean: their velocity target is noise
         if SP: m &= b['t'] < 1
         if 'f' in flags:
             for q, (sc, ii, *_r) in enumerate(items): m[q, :len(ii)] &= torch.tensor(~sc.flag[ii], device=dev)
         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b)
-        per = ((v.float() - b['v']) ** 2).mean(-1); loss = per[m].mean(); lf = loss.item(); extra = ''
+        per = ((v.float() - b['v']) ** 2).mean(-1); loss = per[m].mean() if m.any() else v.sum() * 0.0; lf = loss.item(); extra = ''
+        if LF:
+            ld = (((fl.detail.float() - x1) / (1 - tv).clamp(min=1 / 3)) ** 2)[kb].mean()
+            if m.any(): LV['c'].append(lf)
+            LV['d'].append(ld.item())
+            if LV['lam'] is None and step - s0 >= 500: LV['lam'] = float(np.mean(LV['c']) / max(np.mean(LV['d']), 1e-6)); log(arm, 'detail weight', round(LV['lam'], 4), '(running code loss %.4f, detail loss %.4f)' % (np.mean(LV['c']), np.mean(LV['d'])))
+            lam_v = LV['lam'] if LV['lam'] is not None else float(np.mean(LV['c']) / max(np.mean(LV['d']), 1e-6)) if LV['c'] else 1.0
+            loss = loss + lam_v * ld; extra += ' detail %.4f%s' % (np.mean(LV['d'][-250:]), ' (detail step)' if DP else '')
         if AL:
             tg = torch.zeros(v.shape[0], v.shape[1], ck['d'], device=dev)
             for q, (sc, ii, *_r) in enumerate(items): tg[q, :len(ii)] = torch.tensor(sc.al[ii].astype(np.float32), device=dev)
@@ -441,6 +511,7 @@ def arm_main(arm, sp, out):
         if step % EV == 0 or step == S:
             vhist.append((step, val_loss())); _, sm, _ = sample_eval(NSV); shist.append((step, sm))
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
+            if LF: log(arm, 'step %d pieces %.0f (autoencoder on true codes %.0f, truth %.0f) | detail from true codes: Dice %.3f, pieces %.0f' % (step, sm['all']['pieces'], sm['all']['pieces_ae'], sm['all']['pieces_truth'], sm['all']['true_detail_dice'], sm['all']['true_detail_pieces']))
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
     cv = [c for c in va[:E('NFINAL', len(va))] if c in VC]; EXTRA = {}
@@ -448,6 +519,7 @@ def arm_main(arm, sp, out):
         r_, s_, _ = sample_eval(cv, cov=True, hint=h); EXTRA['final_' + nm] = s_; EXTRA['windows_' + nm] = r_
         log(arm, nm, 'Dice %.3f | cover decoded as tissue %.3f (autoencoder %.3f) on %.1f L cover' % (s_['all']['dice'] or 0, s_['all']['cover_tissue_share'], s_['all']['cover_tissue_share_ae'], s_['all']['cover_ml'] / 1000))
     if cv: _, EXTRA['final_plain_same_scans'], _ = sample_eval(cv)
+    if LF and summ['all'].get('detail_ladder'): log(arm, 'detail steps -> (Dice, pieces) from true codes', json.dumps(summ['all']['detail_ladder']))
     if E('MASKEVAL', 0):
         mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))

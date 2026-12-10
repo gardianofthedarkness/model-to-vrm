@@ -17,6 +17,8 @@ import os, sys, math, numpy as np, torch, torch.nn as nn
 
 TOKEN_STEP = 8 * 2.0 / 100.0                                                             # distance between neighbouring tokens, in the units of Scan.cen
 TMIN = 0.05                                                                              # clean-code output: floor of the distance to the clean end in the velocity (Atlas, App. B.2)
+DBITS = 6                                                                                # latent forcing: one voxel label as 6 sign bits (51 decoder classes < 64; analog bits, Chen et al. 2023)
+DVOX = 512                                                                               # voxels per 16 mm token (8 x 8 x 8 at 2 mm)
 
 def waves(lam, n):
     """n angular frequencies with wavelengths spaced geometrically from lam[0] to lam[1]"""
@@ -30,14 +32,18 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
         scale per head (A1 arm r). xpred: the network outputs the clean code and the velocity is derived (A5 arm j).
         geo: every interior token's own skin distances (the 64 pooled signed distances of its cell, the shell features
         without the labelled share) are concatenated with its noisy code at the input (arm g). They come from the body
-        outline only, as the shell tokens do."""
+        outline only, as the shell tokens do.
+        lf: latent forcing (plan v9 A10; Baade et al. 2026). Each interior token also carries its 2 mm detail, the 512
+        voxel labels as DBITS sign bits each (b['xt'] noisy, b['tv'] its own time): a 128-wide bottleneck, added to the
+        token's input, and a second time embedding. A second head gives the clean detail (s.detail after forward). The
+        code output is unchanged. Without b['xt'] the detail is pure noise at time 0 (the code phase)."""
         super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
@@ -54,14 +60,22 @@ class BodyFlow(nn.Module):
         s.kin = nn.Linear(12, d); s.src = nn.Embedding(nsrc, d); s.age = nn.Linear(2, d); s.sex = nn.Embedding(3, d)
         s.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, d // 64, 4 * d, dropout=0.0, batch_first=True, norm_first=True, activation='gelu'), layers)
         s.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out[1].weight); nn.init.zeros_(s.out[1].bias)
-    def temb(s, t):
-        f = torch.exp(-math.log(1e4) * torch.arange(32, device=t.device) / 32) * t[..., None] * 1e3; return s.tin(torch.cat([f.sin(), f.cos()], -1))
+        s.lf = lf; s.detail = None
+        if lf:
+            DV = DVOX * DBITS; s.vin = nn.Sequential(nn.Linear(DV, 128), nn.Linear(128, d)); s.tin2 = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
+            s.vout = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, DV)); nn.init.zeros_(s.vout[1].weight); nn.init.zeros_(s.vout[1].bias)
+    def temb(s, t, net=None):
+        f = torch.exp(-math.log(1e4) * torch.arange(32, device=t.device) / 32) * t[..., None] * 1e3; return (net or s.tin)(torch.cat([f.sin(), f.cos()], -1))
     def place(s, pos, seg, segpos):
         return s.pos(fourier(pos, s.fpos)) + s.seg(seg) + s.segp(fourier(segpos, s.fseg))
     def forward(s, b):
         """b: dict of batched tensors (B = 1 window per item, padded): zt (B,N,C), t (B,N), pos, seg, segpos, mask_i (B,N);
         sfeat (B,M,65), spos, sseg, ssegpos, mask_s; skel (B,K,12), kseg, mask_k; src (B,), age (B,2), sex (B,)"""
         hi = s.zin(torch.cat([b['zt'], b['ifeat']], -1) if s.geo else b['zt']) + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos']) + s.kind.weight[0]
+        if s.lf:
+            xt = b.get('xt'); tv = b.get('tv')
+            if xt is None: xt = torch.randn(*b['zt'].shape[:2], DVOX * DBITS, device=b['zt'].device); tv = torch.zeros_like(b['t'])
+            hi = hi + s.vin(xt) + s.temb(tv, s.tin2)
         hs = s.fin(b['sfeat']) + s.place(b['spos'], b['sseg'], b['ssegpos']) + s.kind.weight[1]
         hk = s.kin(b['skel']) + s.seg(b['kseg']) + s.kind.weight[2]
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
@@ -72,6 +86,7 @@ class BodyFlow(nn.Module):
             rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1); a = rp[..., s.rax] * s.rw; ang = (a.cos()[:, None], a.sin()[:, None])
         o = s.run(h, pad, ang)
         if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
+        if s.lf: s.detail = s.vout(o[:, :hi.shape[1]])
         o = s.out(o[:, :hi.shape[1]])
         if s.xpred: o = (o.float() - b['zt']) / (1 - b['t']).clamp(min=TMIN)[..., None]              # clean-code output -> velocity (t = 1 is clean)
         return o
@@ -165,3 +180,27 @@ def sample(model, sc, ii, ss, c, steps, rng, dev, amp=torch.bfloat16):
         with torch.autocast('cuda', dtype=amp, enabled=dev == 'cuda'): v = model(b).float()[0].cpu().numpy()
         z = z + v / steps
     return z
+
+def to_bits(lab):
+    """decoder classes (any shape, uint8; 255 = unknown) -> sign bits (..., DBITS) in {-1, 1}, 0 where unknown"""
+    b = ((lab[..., None].astype(np.int64) >> np.arange(DBITS)) & 1) * 2.0 - 1.0
+    return np.where((lab == 255)[..., None], 0.0, b).astype(np.float32)
+
+def from_bits(x, ncls):
+    """bits (..., DBITS) -> the class whose bit pattern is nearest, among classes that exist: the signs give the nearest
+    pattern of all 64; the few that name no class go to the nearest that does"""
+    x = np.asarray(x, np.float32); k = ((x > 0).astype(np.int64) << np.arange(DBITS)).sum(-1); bad = k >= ncls
+    if bad.any():
+        codes = to_bits(np.arange(ncls, dtype=np.uint8)); xb = x[bad]
+        k[bad] = np.concatenate([np.argmin(((xb[i:i + 65536, None, :] - codes) ** 2).sum(-1), -1) for i in range(0, len(xb), 65536)])
+    return k
+
+def token_detail(nodes, idx, lot, none):
+    """(N, 512) uint8 decoder class of every 2 mm voxel of each token, in x, y, z order within the token; 255 where the
+    label is unknown or names a set of classes rather than one"""
+    pad = [(0, max(0, 8 * int(idx[:, a].max()) + 8 - nodes.shape[a])) for a in range(3)]
+    nd = np.pad(nodes, pad, constant_values=none) if any(p[1] for p in pad) else nodes
+    X, Y, Z = (q // 8 for q in nd.shape[:3]); nd = nd[:X * 8, :Y * 8, :Z * 8].reshape(X, 8, Y, 8, Z, 8)
+    v = nd[idx[:, 0], :, idx[:, 1], :, idx[:, 2], :].astype(np.int64).reshape(len(idx), 512)
+    lut = np.full(int(max(v.max(), none)) + 1, 255, np.int64); ok = lot >= 0; lut[np.flatnonzero(ok)] = lot[ok]
+    return lut[v].astype(np.uint8)

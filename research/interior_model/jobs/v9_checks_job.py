@@ -124,7 +124,7 @@ def main():
 
     if 'ladder' in CH:
         d_, layers = SIZES[E('SIZE', '30m')]; c0 = torch.load(flowf, map_location='cpu', weights_only=False)
-        fl = BodyFlow(C=64, fdim=c0['state_dict']['fin.0.weight'].shape[1], nseg=len(segs), d=d_, layers=layers, rot=c0.get('rot', False), fine=c0.get('fine', False), xpred=c0.get('xpred', False), lam=c0.get('lam'), geo=c0.get('geo', False)).to(dev); fl.load_state_dict(c0['state_dict']); fl.eval(); FD = c0['state_dict']['fin.0.weight'].shape[1]; del c0
+        fl = BodyFlow(C=64, fdim=c0['state_dict']['fin.0.weight'].shape[1], nseg=len(segs), d=d_, layers=layers, rot=c0.get('rot', False), fine=c0.get('fine', False), xpred=c0.get('xpred', False), lam=c0.get('lam'), geo=c0.get('geo', False), lf=c0.get('lf', False)).to(dev); fl.load_state_dict(c0['state_dict']); fl.eval(); FD = c0['state_dict']['fin.0.weight'].shape[1]; del c0
         STEPS = E('SAMPLE_STEPS', 32); LAD = [0.0, 0.25, 0.5, 0.75, 0.875]; rng = np.random.default_rng(0); NL_ = E('NLAD', 64); lk = keys[::max(1, len(keys) // NL_)][:NL_]
         res = {t: np.zeros(3) for t in LAD}; ref = np.zeros((3, 3)); split = {t: [] for t in LAD}; reach = 0; base = 0
         def fwd(sc, ii, ss, c, z, t):

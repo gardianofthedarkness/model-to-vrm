@@ -272,6 +272,32 @@
     "CHECKS": "depth,ladder",
     "NLAD": "64"
    }
+  },
+  {
+   "id": "v9_lf_smoke",
+   "note": "latent forcing smoke (plan v9 A10, user go 2026-12-10): rotary + noise-heavy + 2 mm detail per token as sign bits, codes up to 25% noised in detail steps; 2,000 steps; profile VRAM and step time, detail-steps ladder from true codes",
+   "job": "t3_flow_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "ARMS": "30m:rhL25",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "2000",
+    "PAR": "auto",
+    "GB_EACH": "14",
+    "OUT": "v9_lf_smoke",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "1000",
+    "NFINAL": "8",
+    "DETAIL_STEPS": "16",
+    "DETAIL_LADDER": "4,8,16,32",
+    "NLAD": "8"
+   }
   }
  ]
 }
