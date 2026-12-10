@@ -298,6 +298,64 @@ window together, which a free check answers: decode truth anchors alone and scor
 **Gate.** Whole scans assembled by anchors then fill, against the same scans assembled window by window in chain
 order: Dice, pieces, and pieces crossing window borders. Shown as slices of a whole scan.
 
+## 4c. Whole-body first sketch: build plan (2026-12-10, for review)
+
+**Why.** Stage 2 showed true anchors are worth 0.10 Dice on whole scans, but our anchor pass (scattered 16 mm blocks)
+does not get them right (generated 0.536 against true 0.659). The research note says reliable first stages see the
+whole object at once at low resolution, and the stage after is trained on a noised version of that sketch.
+
+**Token budget (counted 2026-12-10 on the 97 scans of the cache, interior and shell tokens per scan).**
+
+| token size | interior, median / max | shell, median / max | whole adult (about 38k interior tokens at 16 mm) |
+|---|---|---|---|
+| 16 mm (today) | 3,415 / 15,837 | 1,908 / 5,409 | 38,000 |
+| 32 mm | 554 / 2,309 | | about 6,100: too many for one window |
+| 48 mm | 200 / 786 | 202 / 592 | about 2,200 + shell: one window |
+| 64 mm | 95 / 376 | 109 / 306 | about 1,100 + shell: one window |
+
+So 48 mm and 64 mm both fit a whole adult in one window; 32 mm does not.
+
+**Step 0. What a sketch token holds (free check, local, under 20 min).** For each 48 mm and 64 mm block (27 or 64
+of today's 16 mm tokens):
+- (a) the mean of the block's codes;
+- (b) the block's codes projected onto their first 64 principal components, fitted on training scans.
+
+Each is expanded back to 16 mm codes, decoded with the frozen autoencoder and scored against the truth on held-out
+scans: Dice at 2 mm and agreement of labels pooled to 16 mm (the layout). Kept: the coarsest size and simplest
+content that keeps the layout, compared with the true-anchor content of stage 2. If neither keeps it, a small
+coarse autoencoder (block of codes to 64 numbers and back) is trained first on a small card. That fallback is the
+only new model this plan may need.
+
+**Step 1. Build (flag `w`, on top of `rh`).**
+- A fifth token kind, *sketch*: its own input layer and output head (64 numbers each), placed at the block centre.
+  Rotary positions as for every other token (the wavelengths already reach the longest scan).
+- The shell at sketch size: shell tokens averaged into the same blocks.
+- Three kinds of training window, a third each as in `rhs` (the anchor-pass and anchor-fill kinds are replaced):
+  1. plain windows, as `rh`;
+  2. *sketch windows*: all sketch tokens of the scan from noise at one level, with the sketch shell, the skeleton
+     and the source token; loss on the sketch tokens;
+  3. *fill windows*: 4,000 fine tokens at one level, plus all sketch tokens of the scan noised at their own level
+     s, which the model is told (Cascaded Diffusion's noise conditioning); loss on the fine tokens only.
+- Generation: one sketch pass (32 steps), then fill windows covering the scan, all given the same generated sketch
+  at a level s chosen on held-out scans (clean and three noisier levels tried). No window depends on another.
+- Whole-scan test, reusing the stage-2 whole-scan code: true sketch and generated sketch, against `rh` independent
+  windows (0.569) and `rhs` true / generated anchors (0.659 / 0.536). Pieces with and without the A8 clean-up.
+
+**Step 2. Runs.** Local plumbing test (tiny, CPU/1650), then one 30M run on the Colab A100, 30k steps, like `rhs`.
+
+| run | card | time | cost |
+|---|---|---|---|
+| step 0 check | local | under 20 min | none |
+| plumbing test | local | about 10 min | none |
+| `rhw` 30M, 30k steps, plus whole-scan test | Colab A100 | about 2.5 h | about 35 compute units |
+| coarse autoencoder, only if step 0 fails | Colab L4 | about 1 h | about 5 compute units |
+
+**Gate.** The generated sketch is adopted if whole scans assembled sketch-then-fill beat independent windows (0.569)
+by more than the scan-to-scan spread, and the drop from true to generated sketch is smaller than `rhs`'s 0.12. If
+the true sketch already falls well short of true anchors (0.659), the sketch is too coarse to carry the layout and
+step 0 is revisited. If the true sketch is good but the generated one is not, the next step is own-output training
+of the fill (A9).
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
@@ -470,7 +528,7 @@ so the extra window kinds cost nothing. Whole scans:
   built patch by patch (LT3SD, SemCity, BlockFusion) show our anchor-pass errors. The second stage is made robust by
   training it on noised coarse input with the noise level given (Cascaded Diffusion, Pyramidal Flow), then on its
   own outputs (Diffusion Forcing, Self Forcing). **Next for A7: one window holding the whole body at 48-64 mm tokens
-  (2,000-4,000 tokens) as the anchor pass; fill trained on noised anchors.** Plan to be shown before building.
+  (2,000-4,000 tokens) as the anchor pass; fill trained on noised anchors.** Build plan in section 4c.
 
 **Skin distances in each interior token (user's idea, 2026-12-10; arm `rhg`, flag `g`; dropped).** Each interior
 token's 64 signed skin distances concatenated with its noisy code before `zin`. Against `rh`: Dice 0.530 vs 0.529,
