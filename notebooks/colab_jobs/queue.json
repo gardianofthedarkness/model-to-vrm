@@ -231,6 +231,47 @@
     "CHECKS": "depth,ladder",
     "NLAD": "64"
    }
+  },
+  {
+   "id": "v9_arm_g",
+   "note": "skin distances at every token (flag g, user 2026-12-10): rotary + noise-heavy with each interior token's own 64 skin distances concatenated with its noisy code; against rh",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "ARMS": "30m:rhg",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "OUT": "v9_arms",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "MASKEVAL": "1"
+   }
+  },
+  {
+   "id": "v9_arm_checks_rhg",
+   "note": "depth and noise-ladder checks on arm rhg",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arm_g"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_rhg",
+    "OUT": "v9_arm_checks/30m_rhg",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64"
+   }
   }
  ]
 }

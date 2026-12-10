@@ -30,12 +30,15 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
-        scale per head (A1 arm r). xpred: the network outputs the clean code and the velocity is derived (A5 arm j)."""
-        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred
+        scale per head (A1 arm r). xpred: the network outputs the clean code and the velocity is derived (A5 arm j).
+        geo: every interior token's own skin distances (the 64 pooled signed distances of its cell, the shell features
+        without the labelled share) are concatenated with its noisy code at the input (arm g). They come from the body
+        outline only, as the shell tokens do."""
+        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
         s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
@@ -46,7 +49,7 @@ class BodyFlow(nn.Module):
             s.qk = nn.Parameter(torch.full((layers, d // 64), 8.0))                                   # sqrt(64): the spread of plain attention's scores at the start
         s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
         s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
-        s.zin = nn.Linear(C, d); s.tin = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
+        s.zin = nn.Linear(C + (64 if geo else 0), d); s.tin = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
         s.fin = nn.Sequential(nn.Linear(fdim, d), nn.SiLU(), nn.Linear(d, d))
         s.kin = nn.Linear(12, d); s.src = nn.Embedding(nsrc, d); s.age = nn.Linear(2, d); s.sex = nn.Embedding(3, d)
         s.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, d // 64, 4 * d, dropout=0.0, batch_first=True, norm_first=True, activation='gelu'), layers)
@@ -58,7 +61,7 @@ class BodyFlow(nn.Module):
     def forward(s, b):
         """b: dict of batched tensors (B = 1 window per item, padded): zt (B,N,C), t (B,N), pos, seg, segpos, mask_i (B,N);
         sfeat (B,M,65), spos, sseg, ssegpos, mask_s; skel (B,K,12), kseg, mask_k; src (B,), age (B,2), sex (B,)"""
-        hi = s.zin(b['zt']) + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos']) + s.kind.weight[0]
+        hi = s.zin(torch.cat([b['zt'], b['ifeat']], -1) if s.geo else b['zt']) + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos']) + s.kind.weight[0]
         hs = s.fin(b['sfeat']) + s.place(b['spos'], b['sseg'], b['ssegpos']) + s.kind.weight[1]
         hk = s.kin(b['skel']) + s.seg(b['kseg']) + s.kind.weight[2]
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
@@ -127,12 +130,12 @@ def batch(items, dev):
     """items: list of (scan, interior idx, shell idx, centre, z0, t) -> padded tensors"""
     B = len(items); N = max(len(i[1]) for i in items); M = max(max(len(i[2]) for i in items), 1); K = max(max(len(i[0].skel) for i in items), 1)
     C = items[0][0].z1.shape[1]
-    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), t=(B, N), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
+    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
     for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
     for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K)).items(): out[k] = np.zeros(s, bool)
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):
         n, m, k = len(ii), len(ss), len(sc.skel); z1 = sc.z1[ii]
-        out['zt'][b, :n] = (1 - t[:, None]) * z0 + t[:, None] * z1; out['v'][b, :n] = z1 - z0; out['t'][b, :n] = t
+        out['zt'][b, :n] = (1 - t[:, None]) * z0 + t[:, None] * z1; out['ifeat'][b, :n] = sc.feat[ii, :64]; out['v'][b, :n] = z1 - z0; out['t'][b, :n] = t
         po = getattr(sc, 'pos_b', None)                                                  # body coordinates (E1 of plan-em-body-coordinates), else offsets from the window centre
         out['pos'][b, :n] = po[ii] if po is not None else sc.cen[ii] - c; out['seg'][b, :n] = sc.seg[ii]; out['segpos'][b, :n] = sc.segpos[ii] / 10.0; out['mask_i'][b, :n] = True
         out['sfeat'][b, :m] = sc.feat[ss]; out['spos'][b, :m] = po[ss] if po is not None else sc.cen[ss] - c; out['sseg'][b, :m] = sc.seg[ss]; out['ssegpos'][b, :m] = sc.segpos[ss] / 10.0; out['mask_s'][b, :m] = True

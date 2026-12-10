@@ -34,6 +34,9 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
             the other arms'; the sampled scores are
   h = noise-heavy levels (v9 A4): the noise level is drawn in proportion to the control model's measured error of its
         clean guess at that level (v9_checks/ladder.json, named by the env HEAVY), not evenly
+  g = skin distances at every token (user, 2026-12-10): each interior token's own 64 pooled signed distances to the
+        skin (from the body outline, as the shell features) are concatenated with its noisy code at the input; the
+        shell tokens stay. Not with m (a hidden side's distances would show its shell)
   s = spread-out generation (v9 A7, body_spread.py): a third of the windows each are plain, anchor passes (the anchor
         blocks of the whole scan) and fill windows (anchors clean, anchors from beyond the window as context); one noise
         level for the generated tokens of every window, no loss on clean tokens. The final evaluation then assembles
@@ -103,7 +106,7 @@ def arm_main(arm, sp, out):
     import re; HS = int(re.search(r'h(\d+)', flags).group(1)) / 100 if re.search(r'h(\d+)', flags) else 0.0
     CS = int(re.search(r'c(\d+)', flags).group(1)) / 100 if re.search(r'c(\d+)', flags) else 0.0; HINT = 'k' in flags; FD = 66 if HINT else 65
     tr = [c for c in sp['train'] if not ('p' in flags and c in set(st['lower_body_only']))]; va = sp['val']
-    AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; NEWOPT = 'n' in flags or AL or DL or BC or MK
+    AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
     BCO = None
     if BC:
         from body_coords import BodyCoords
@@ -158,7 +161,7 @@ def arm_main(arm, sp, out):
     draw = lambda r_, n_: (r_.random(n_) if TQ is None else TQ(r_.random(n_))).astype(np.float32)
     RL = (2 * TOKEN_STEP, float(max(np.linalg.norm(s_.cen.max(0) - s_.cen.min(0)) for s_ in SC)))      # shortest and longest wavelength: two token steps, the longest training scan
     if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -211,7 +214,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -294,6 +297,7 @@ def arm_main(arm, sp, out):
                     for k in range(E('SAMPLE_STEPS', 32)):
                         t = np.where(hid, k / E('SAMPLE_STEPS', 32), 1.0).astype(np.float32)
                         b = batch([(v, ii2, ss2, cc, z, t)], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        if fl.geo: b['ifeat'][0, torch.tensor(hid, device=dev)] = 0.0          # arm g: the hidden side's skin distances are not known
                         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): vv = fl(b).float()[0].cpu().numpy()
                         z = np.where(hid[:, None], z + vv / E('SAMPLE_STEPS', 32), z)
                 grid = grid_of(sc); idx = v.idx[ii2]; lo = idx.min(0); hi = idx.max(0) + 1
