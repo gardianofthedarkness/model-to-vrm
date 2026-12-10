@@ -503,6 +503,28 @@ the generator's error, scattered, already gives 1,816).
 Gate: clean-code Dice not below 0.98; pieces on true codes, on codes + 1/4 scattered error, and on `rh` samples; then
 all arms rescored with the new decoder. Smoke on a small card first; cost shown before the full run.
 
+**A8 steps 1-2 result (2026-12-10, `rh`, 130 held-out windows; `v9_a8/` in the private repo).** Pieces counted as the
+job counts them (26-neighbours, outside excluded). The extra pieces are crumbs: of `rh`'s 2,069 per window, 1,647 are
+1-7 voxels and 341 are 8-63; a stray piece (no voxel on the truth's same class) has median size 2 voxels, and all
+strays together hold 1.2% of tissue voxels. Large pieces (512+ voxels): 32 per window against the truth's 38. The
+truth itself has 263 pieces of 1-7 voxels per window, and in whole training scans most structures are one piece, with
+1-voxel crumbs in fat layer (~54 per scan) and other soft (~29); so "smaller than the truth's smallest piece" would be
+1 voxel and remove nothing. Clean-up used instead: pieces below S voxels take the class of the nearest kept voxel; S
+the power of two with the best Dice on half the scans, tested on the other half:
+
+| decoded from | S chosen | test Dice before / after | test pieces before / after | truth pieces |
+|---|---|---|---|---|
+| `rh` samples | 256 | 0.513 / 0.513 | 1,995 / 103 | 380 |
+| true codes (autoencoder) | 0 (flat to S = 16: 0.980, 140 pieces) | 0.980 / 0.980 | 1,017 / 1,017 | 380 |
+
+- **The piece count is cosmetic.** Removing 95% of the pieces moves Dice by under 0.001 on either input. The gap to the
+  truth (Dice 0.51 against 0.98) is layout, not crumbs; the decoder is not where the generator loses.
+- Every later piece count is reported with and without this clean-up (S fitted per model as here). Step 3 (decoder
+  fine-tune) is not needed for pieces and is not run unless a later result points at the decoder.
+- **Consequence for A10 (latent forcing):** its expected gain was mostly fewer pieces, which the clean-up gives for free.
+  The smoke run goes ahead (already running); the full arms are run only if it shows a Dice gain, since Dice is where
+  the generator is short.
+
 **A10. Latent forcing for the 2 mm detail (build plan, 2026-12-10, for review; nothing built).** Source: Baade et al.,
 *Latent Forcing: Reordering the Diffusion Trajectory for Pixel-Space Image Generation* (ICML 2026, arXiv 2602.11401,
 code MIT). One transformer denoises a coarse latent and the raw pixels in the same tokens (the two inputs added per
