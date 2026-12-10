@@ -45,6 +45,11 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   g = skin distances at every token (user, 2026-12-10): each interior token's own 64 pooled signed distances to the
         skin (from the body outline, as the shell features) are concatenated with its noisy code at the input; the
         shell tokens stay. Not with m (a hidden side's distances would show its shell)
+  y = depth axis (plan v9 A11, user 2026-12-10; with r): a fourth rotary axis, each token's depth below the skin
+        (body_depth.py, from the body outline only; env DEPTH), so attention can compare depths between tokens
+  q = positions in body terms (plan v9 A11): every token's position (input and rotary) is its nearest skin point
+        instead of its grid place; skeleton tokens take the nearest token's. Neither y nor q with m, b, c or s; the
+        completion test is skipped for them (the hidden side's depth would show its outline)
   s = spread-out generation (v9 A7, body_spread.py): a third of the windows each are plain, anchor passes (the anchor
         blocks of the whole scan) and fill windows (anchors clean, anchors from beyond the window as context); one noise
         level for the generated tokens of every window, no loss on clean tokens. The final evaluation then assembles
@@ -118,6 +123,18 @@ def arm_main(arm, sp, out):
     AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
     LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
     assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
+    DY, DQ = 'y' in flags, 'q' in flags
+    assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
+    DEP = np.load(sp['depth']) if (DY or DQ) else None
+    def add_depth(sc, c):
+        """A11: depth below the skin and nearest skin point per token (units of cen); skeleton tokens take the nearest token's"""
+        if DEP is None: return sc
+        from scipy.spatial import cKDTree
+        sc.dep = DEP[c + '|dep'].astype(np.float32); ft = DEP[c + '|foot'].astype(np.float32)
+        kn = cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1] if len(sc.skel) else np.zeros(0, np.int64)
+        sc.kdep = sc.dep[kn]
+        if DQ: sc.pos_b = ft; sc.skel_b = np.c_[ft[kn] * 10.0, sc.skel[:, 4:]].astype(np.float32)
+        return sc
     BCO = None
     if BC:
         from body_coords import BodyCoords
@@ -144,7 +161,7 @@ def arm_main(arm, sp, out):
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
         if LF: sc.det = det_of(c, z)
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
-        return with_body(fit_feat(sc))
+        return add_depth(with_body(fit_feat(sc)), c)
     def fit_feat(sc):
         if HINT and sc.feat.shape[1] == 65: sc.feat = np.c_[sc.feat, np.zeros(len(sc.feat), np.float32)]
         if not HINT and sc.feat.shape[1] == 66: sc.feat = np.ascontiguousarray(sc.feat[:, :65])
@@ -180,7 +197,10 @@ def arm_main(arm, sp, out):
     draw = lambda r_, n_: (r_.random(n_) if TQ is None else TQ(r_.random(n_))).astype(np.float32)
     RL = (2 * TOKEN_STEP, float(max(np.linalg.norm(s_.cen.max(0) - s_.cen.min(0)) for s_ in SC)))      # shortest and longest wavelength: two token steps, the longest training scan
     if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    LZ = (2 * TOKEN_STEP, float(max(s_.dep.max() for s_ in SC))) if DEP is not None else None
+    if DY: log(arm, 'depth axis: wavelengths from %.2f to %.2f (units of cen)' % LZ)
+    if DQ: q_ = np.concatenate([s_.pos_b - s_.cen for s_ in SC[:50]]); log(arm, 'foot positions: median shift from the grid place %.3f (units of cen)' % float(np.median(np.linalg.norm(q_, axis=1))))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -234,7 +254,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -520,7 +540,8 @@ def arm_main(arm, sp, out):
         log(arm, nm, 'Dice %.3f | cover decoded as tissue %.3f (autoencoder %.3f) on %.1f L cover' % (s_['all']['dice'] or 0, s_['all']['cover_tissue_share'], s_['all']['cover_tissue_share_ae'], s_['all']['cover_ml'] / 1000))
     if cv: _, EXTRA['final_plain_same_scans'], _ = sample_eval(cv)
     if LF and summ['all'].get('detail_ladder'): log(arm, 'detail steps -> (Dice, pieces) from true codes', json.dumps(summ['all']['detail_ladder']))
-    if E('MASKEVAL', 0):
+    if E('MASKEVAL', 0) and (DY or DQ): log(arm, 'completion test skipped: y and q need the whole outline')
+    if E('MASKEVAL', 0) and not (DY or DQ):
         mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
     if SP or E('WHOLE', 0):
@@ -546,11 +567,12 @@ if __name__ == '__main__':
     if os.environ.get('ARM'):
         sp = json.load(open(os.path.join(OUT, 'split.json'))); arm_main(os.environ['ARM'], sp, os.path.join(OUT, os.environ['ARM'].replace(':', '_'))); sys.exit(0)
     CACHE, CODES = E('CACHE', 'body_cache_v1'), E('CODES', 'codes_t2')
-    if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', '')
+    if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', ''); depf = E('LOCAL_DEPTH', '') or None
     else:
         from huggingface_hub import snapshot_download, hf_hub_download
         root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []), max_workers=16)
         cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES); aef = hf_hub_download(repo, E('AE', 't2_ae/8_set_rk8/ae.pt'), repo_type='dataset')
+        depf = hf_hub_download(repo, os.environ['DEPTH'], repo_type='dataset') if os.environ.get('DEPTH') else None
     st = json.load(open(os.path.join(kdir, 'stats.json')))
     tr, va = st['train'], st['val']
     if E('NTRAIN', 0): tr = tr[:E('NTRAIN', 0)]
@@ -567,7 +589,7 @@ if __name__ == '__main__':
             try: hf_hub_download(repo, os.environ['COV'] + '/' + f, repo_type='dataset', force_download=True)
             except Exception as ex: log('re-download failed', f, type(ex).__name__)
         log('covered copies checked', len(os.listdir(covd)), 'unreadable or without codes', len(bad), bad[:5])
-    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
+    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, depth=depf, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     arms = E('ARMS', '30m,30m:f,30m:w,30m:p,100m,300m').split(','); log('train', len(tr), 'val', len(va), 'arms', arms)
     done = set(); fl_ = []
     if repo and not LOCAL:

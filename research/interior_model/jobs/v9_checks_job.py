@@ -44,6 +44,7 @@ def main():
         CACHE, CODES = E('CACHE', 'body_units_v1'), E('CODES', 'codes_t2u'); sids = sorted({k.split('|')[0] for k in np.load(sampf).files})
         root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/index.json', CODES + '/stats.json'] + [d + '/' + s + '.npz' for s in sids for d in (CACHE, CODES)], max_workers=16)
         cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES); aef = hf_hub_download(repo, E('AE', 't2u_ae/8_set_rk8/ae.pt'), repo_type='dataset')
+        if os.environ.get('DEPTH'): os.environ['LOCAL_DEPTH'] = hf_hub_download(repo, os.environ['DEPTH'], repo_type='dataset')
         done = {os.path.basename(f)[:-5] for f in HfApi().list_repo_files(repo, repo_type='dataset') if f.startswith(OUT + '/') and f.endswith('.json')}
     def put(name, out):
         json.dump(out, open(os.path.join(OUT, name + '.json'), 'w'), indent=1); log(name, json.dumps(out))
@@ -124,7 +125,8 @@ def main():
 
     if 'ladder' in CH:
         d_, layers = SIZES[E('SIZE', '30m')]; c0 = torch.load(flowf, map_location='cpu', weights_only=False)
-        fl = BodyFlow(C=64, fdim=c0['state_dict']['fin.0.weight'].shape[1], nseg=len(segs), d=d_, layers=layers, rot=c0.get('rot', False), fine=c0.get('fine', False), xpred=c0.get('xpred', False), lam=c0.get('lam'), geo=c0.get('geo', False), lf=c0.get('lf', False)).to(dev); fl.load_state_dict(c0['state_dict']); fl.eval(); FD = c0['state_dict']['fin.0.weight'].shape[1]; del c0
+        fl = BodyFlow(C=64, fdim=c0['state_dict']['fin.0.weight'].shape[1], nseg=len(segs), d=d_, layers=layers, rot=c0.get('rot', False), fine=c0.get('fine', False), xpred=c0.get('xpred', False), lam=c0.get('lam'), geo=c0.get('geo', False), lf=c0.get('lf', False), daxis=c0.get('daxis', False), lamz=c0.get('lamz')).to(dev); fl.load_state_dict(c0['state_dict']); fl.eval(); FD = c0['state_dict']['fin.0.weight'].shape[1]
+        DQ = c0.get('foot', False); DEP = np.load(os.environ['LOCAL_DEPTH']) if (c0.get('daxis') or DQ) else None; del c0
         STEPS = E('SAMPLE_STEPS', 32); LAD = [0.0, 0.25, 0.5, 0.75, 0.875]; rng = np.random.default_rng(0); NL_ = E('NLAD', 64); lk = keys[::max(1, len(keys) // NL_)][:NL_]
         res = {t: np.zeros(3) for t in LAD}; ref = np.zeros((3, 3)); split = {t: [] for t in LAD}; reach = 0; base = 0
         def fwd(sc, ii, ss, c, z, t):
@@ -136,6 +138,11 @@ def main():
             if c.get('scn') is None:
                 sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][key.split('|')[0]], len(segs))
                 sc.feat = np.ascontiguousarray(sc.feat[:, :FD]); c['scn'] = sc; c['look'] = {tuple(a): i for i, a in enumerate(sc.idx)}
+                if DEP is not None:                                                    # plan v9 A11, as t3_flow_job.add_depth
+                    from scipy.spatial import cKDTree
+                    sid_ = key.split('|')[0]; sc.dep = DEP[sid_ + '|dep'].astype(np.float32); ft = DEP[sid_ + '|foot'].astype(np.float32)
+                    kn = cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1] if len(sc.skel) else np.zeros(0, np.int64); sc.kdep = sc.dep[kn]
+                    if DQ: sc.pos_b = ft; sc.skel_b = np.c_[ft[kn] * 10.0, sc.skel[:, 4:]].astype(np.float32)
             sc = c['scn']; ii = np.array([c['look'][tuple(a)] for a in idx]); cen = sc.cen[ii[0]]; dd = np.linalg.norm(sc.cen - cen, axis=1); ss = np.flatnonzero(sc.shell & (dd <= dd[ii].max())); z1 = sc.z1[ii]
             def dec(codes):
                 g = c['grid'].copy(); ungroup_into(g, idx, codes); u = W['cut'](dgrid(g[W['box']])); return np.array([npieces(u, w), (u[ok] == tg[ok]).sum(), ok.sum()])

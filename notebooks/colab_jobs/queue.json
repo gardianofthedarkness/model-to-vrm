@@ -298,6 +298,67 @@
     "DETAIL_LADDER": "4,8,16,32",
     "NLAD": "8"
    }
+  },
+  {
+   "id": "v9_arm_y",
+   "note": "rotary with a depth axis (plan v9 A11, user go 2026-12-10): rhy = grid x, y, z + depth below the skin; rhyq = nearest skin point + depth; against rh",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "ARMS": "30m:rhy,30m:rhyq",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "OUT": "v9_arms",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000"
+   }
+  },
+  {
+   "id": "v9_arm_checks_rhy",
+   "note": "depth and noise-ladder checks on arm rhy",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arm_y"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_rhy",
+    "OUT": "v9_arm_checks/30m_rhy",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64",
+    "DEPTH": "body_depth_v1/depth.npz"
+   }
+  },
+  {
+   "id": "v9_arm_checks_rhyq",
+   "note": "depth and noise-ladder checks on arm rhyq",
+   "job": "v9_checks_job.py",
+   "min_gb": 14,
+   "after": [
+    "v9_arm_y"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae/8_set_rk8/ae.pt",
+    "RUN": "v9_arms/30m_rhyq",
+    "OUT": "v9_arm_checks/30m_rhyq",
+    "CHECKS": "depth,ladder",
+    "NLAD": "64",
+    "DEPTH": "body_depth_v1/depth.npz"
+   }
   }
  ]
 }
