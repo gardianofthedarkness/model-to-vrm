@@ -472,7 +472,15 @@ so the extra window kinds cost nothing. Whole scans:
   own outputs (Diffusion Forcing, Self Forcing). **Next for A7: one window holding the whole body at 48-64 mm tokens
   (2,000-4,000 tokens) as the anchor pass; fill trained on noised anchors.** Plan to be shown before building.
 
-**A8 proposal (2026-12-10, for review; nothing built).** What the decoder is (`body_ae.py`): 8 transformer blocks over
+**Skin distances in each interior token (user's idea, 2026-12-10; arm `rhg`, flag `g`; dropped).** Each interior
+token's 64 signed skin distances concatenated with its noisy code before `zin`. Against `rh`: Dice 0.530 vs 0.529,
+set accuracy 0.672 vs 0.668, pieces 2,184 vs 2,076, held-out loss 0.447 vs 0.435. Agreement by depth (0-16, 16-32,
+32-64, 64+ mm): 0.794 / 0.619 / 0.610 / 0.590 vs 0.790 / 0.609 / 0.606 / 0.587, with more pieces per litre in every
+band. The shell tokens already give this through attention; the deep layers are weak for other reasons (first sketch,
+decoder). Its completion score (0.151) is not meaningful: the test zeroes the hidden side's distances, never seen
+in training.
+
+**A8 proposal (2026-12-10; steps 1-2 approved and started 2026-12-10).** What the decoder is (`body_ae.py`): 8 transformer blocks over
 the 16 mm code grid, then each token is unpacked to 32 channels per 2 mm voxel, one 3x3x3 convolution, and a 1x1 head
 to the leaves. So almost all of its spatial reasoning is at 16 mm; at voxel level it has one small smoothing step.
 Two faults to treat separately: the floor (978 pieces on true codes, truth 372) and amplification (M1: a quarter of
@@ -494,6 +502,45 @@ the generator's error, scattered, already gives 1,816).
 
 Gate: clean-code Dice not below 0.98; pieces on true codes, on codes + 1/4 scattered error, and on `rh` samples; then
 all arms rescored with the new decoder. Smoke on a small card first; cost shown before the full run.
+
+**A10. Latent forcing for the 2 mm detail (build plan, 2026-12-10, for review; nothing built).** Source: Baade et al.,
+*Latent Forcing: Reordering the Diffusion Trajectory for Pixel-Space Image Generation* (ICML 2026, arXiv 2602.11401,
+code MIT). One transformer denoises a coarse latent and the raw pixels in the same tokens (the two inputs added per
+patch, no extra tokens), each on its own noise time; the latent is cleaned first, then the pixels; the latent is
+then thrown away, so nothing is decoded and nothing is lost to a decoder. Their order test: latent first FID 12.4,
+mixed 13.5-21, pixels first ~55. Training the pixel phase with the latent slightly noised (up to 25%) took FID 16.5
+to 10.9. Clean-output prediction for the pixel half (each token holds 768 raw values).
+
+Why it fits us: our decoder is where clean Dice stops (0.98) and where pieces come from (978 on true codes, ~2,000
+on `rh` samples, M1 amplification). Here the detail is generated, so it can correct a slightly wrong sketch instead of
+magnifying it. Our codes are their latent; our 2 mm labels are their pixels.
+
+What changes (`body_flow.py`, flag `L`; everything else as `rh`):
+1. **Detail per token.** The 8x8x8 voxels of a 16 mm token, each label written as 6 sign bits (51 classes; analog
+   bits, Chen et al. 2023): 3,072 numbers per token. Read out as the class whose bit pattern is nearest. Unknown
+   voxels carry no loss (partial-label rule). Labels from the job's existing `nodes` (already downloaded; no new data).
+2. **Inputs.** Noisy detail -> 128-wide bottleneck -> d, added to the token's code input (as the paper); a second time
+   embedding for the detail's own time. Output: a second head d -> 3,072, clean-detail prediction with the paper's
+   velocity weighting. Codes keep velocity prediction (our arm `j` lost on 64-number codes; the paper's reason for
+   clean output is many raw values per token, which holds for the detail half only). ~3.5M extra weights.
+3. **Schedule (cascaded, the paper's winner).** A training step is a code step or a detail step, half each (the paper
+   is flat over 0.3-0.5; half is the neutral choice). Code step: as `rh` (noise-heavy code times), detail fully
+   noised. Detail step: detail time drawn as `rh` draws its times, the code at a time in [1 - beta, 1]. Loss weights
+   set from measured running loss sizes so the two halves count equally (the paper's rule), not set by hand.
+4. **Sampling.** 32 code steps (as `rh`), then detail steps with the code held clean; no decoder. Step count of the
+   detail phase from the smoke run (the agreement-vs-steps curve), not chosen in advance.
+
+Arms (30M, 14k steps, B 4, W 4000, same split, seed, 130 held-out windows): `rhL0` (beta 0: clean codes in detail
+steps) and `rhL25` (beta 0.25, the paper's best). Control: `rh` (done). Scores: Dice, pieces, set accuracy, depth
+bands, and **detail from true codes** (only the detail phase, given the true codes: the decoder's 0.98 / 978 pieces is
+the number to beat). Gate: pieces clearly below `rh`'s 2,076 with Dice not below 0.529; detail-from-true-codes pieces
+below the decoder's 978.
+
+Order and cost: (a) local tiny-settings test (shapes, loss falls, both phases sample), free; (b) smoke on a small
+Colab card, 2k steps, VRAM and step time profiled, no ask; (c) the two arms on an A100: `rhg` ran 0.27 s/step, so
+~1.1 h each plus ~0.5 h scoring, ~3.5 A100 hours in total, asked first with the cost table. Risks: 3,072 outputs per
+token may train slower than codes (the smoke run's loss curve shows it); analog bits may blur thin structures (the
+depth and thin scores show it); a decoder-free model loses the free re-use of our codes for other heads.
 
 ### Stage 3. Size (A5's follow-up). Dropped 2026-12-10: arm `j` lost, so there is nothing to scale.
 
