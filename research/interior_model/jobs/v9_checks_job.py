@@ -156,7 +156,7 @@ def main():
             # attention reach at t = 0.5, 256 query tokens, heads averaged
             z0 = rng.standard_normal(z1.shape).astype(np.float32); b = batch([(sc, ii, ss, cen, z0, np.full(len(ii), 0.5, np.float32))], dev)
             with torch.no_grad(), torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'):
-                x = torch.cat([fl.zin(b['zt']) + fl.temb(b['t']) + fl.place(b['pos'], b['seg'], b['segpos']) + fl.kind.weight[0], fl.fin(b['sfeat']) + fl.place(b['spos'], b['sseg'], b['ssegpos']) + fl.kind.weight[1],
+                x = torch.cat([fl.zin(torch.cat([b['zt'], b['ifeat']], -1) if fl.geo else b['zt']) + fl.temb(b['t']) + fl.place(b['pos'], b['seg'], b['segpos']) + fl.kind.weight[0], fl.fin(b['sfeat']) + fl.place(b['spos'], b['sseg'], b['ssegpos']) + fl.kind.weight[1],
                                fl.kin(b['skel']) + fl.seg(b['kseg']) + fl.kind.weight[2], (fl.src(b['src']) + fl.age(b['age']) + fl.sex(b['sex']) + fl.kind.weight[3])[:, None]], 1)
                 N = len(ii); nq = min(256, N); qs = torch.tensor(rng.choice(N, nq, replace=False), device=dev); ti = torch.tensor(idx, device=dev).float(); dist = torch.cdist(ti[qs], ti); rows = []
                 for L in fl.enc.layers:
