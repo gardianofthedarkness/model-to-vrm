@@ -321,6 +321,53 @@ keeps its most common label and the labels are put back, against cubes with the 
   gave the model, for no gain.
 - Kept for later: a body-shaped grid for **limbs only**, when the limb data (D2) is used.
 
+**Second try with a smooth depth field (user, 2026-12-10).** Depth solved as a harmonic field (0 on the skin, 1 on
+the centre lines, Laplace between, 4,000 Jacobi steps on the 1650); paths follow its rise and cannot cross in theory.
+
+| scan | inverted tetrahedra (was) | Dice body grid / cubes, 6 layers | limbs body / cubes | trunk body / cubes |
+|---|---|---|---|---|
+| pelvis and thighs | 4.4% (16%) | 0.638 / 0.747 | 0.508 / 0.573 | 0.594 / 0.725 |
+| chest to pelvis | 5.0% (18%) | 0.640 / 0.730 | 0.576 / 0.555 | 0.611 / 0.707 |
+| chest, arms | 4.8% (17%) | 0.626 / 0.712 | 0.548 / 0.527 | 0.525 / 0.646 |
+
+Folding falls to about 5%. As a token grid it still loses in the trunk; in limbs it is mixed (wins two of three).
+
+**What the body grid does show: depth from the skin tells tissue apart.** For 100-240k pairs of 16 mm tokens within
+a window's reach (21 cm), how well does each distance predict that the two hold the same tissue (AUC, 0.5 = no
+better than chance):
+
+| scan | grid distance (today's rotary) | skin foot point + depth | same, nearest skin point as foot | depth difference only |
+|---|---|---|---|---|
+| pelvis and thighs | 0.553 | 0.587 | 0.579 | **0.739** |
+| chest to pelvis | 0.603 | 0.656 | 0.649 | **0.656** |
+| chest, arms | 0.592 | 0.626 | 0.622 | **0.730** |
+
+Two tokens at the same depth hold the same tissue far more often than two tokens merely near each other: the body is
+layered around its outline. Today's rotary measures only grid distance. The skin-distance arm (`rhg`) gave each
+token its own depth as input and did not help, but that does not let attention compare depths between tokens, which
+is what rotary does.
+
+### A11. Rotary with a depth axis: build plan (2026-12-10, for review)
+
+- **Positions.** Per token: skin distance d (mm, from the closed body outline at 4 mm; the outline only, which the
+  shell gives at generation) and the nearest skin point (the simple foot, within 0.01 AUC of the path-following one).
+  Computed for all 1,226 scans on the local CPU (about 40 min), saved as `body_depth_v1` on the private dataset.
+- **Arm `rhb`:** the rotary channel pairs of each head shared over four axes, x, y, z on the grid as today plus d.
+  Depth wavelengths from two token steps to the deepest point of the scans. Shell tokens use their own depth,
+  skeleton tokens the depth at their position.
+- **Arm `rhbf`:** x, y, z replaced by the foot point, plus d (positions entirely in body terms).
+- Same settings as the other stage-1 arms (14k steps, depth bands and completion checks), against `rh`.
+- If one wins, the whole-body sketch (section 4c) is built on it; its sketch tokens get the same positions.
+
+| run | card | time | cost |
+|---|---|---|---|
+| depth and foot for 1,226 scans | local CPU | about 40 min | none |
+| plumbing test | local | about 10 min | none |
+| `rhb` and `rhbf` in parallel | Colab A100 | about 1.5 h | about 20 compute units |
+
+Gate: held-out Dice and the depth bands against `rh` (0.529; 0.790 / 0.609 / 0.606 / 0.587), beyond the arms'
+run-to-run spread.
+
 ## 4c. Whole-body first sketch: build plan (2026-12-10, for review)
 
 **Why.** Stage 2 showed true anchors are worth 0.10 Dice on whole scans, but our anchor pass (scattered 16 mm blocks)
