@@ -563,6 +563,32 @@ link instead, looping them costs about 1.6x per step; that case gets its own cos
 whole scans, beyond the scan-to-scan spread, and stays stable (no drop) up to K = 16. If K = 1 after the fine-tune
 already matches the looped result, the gain was the extra training, not the loops, and looping is dropped.
 
+### 4d result (2026-12-11, Colab L4, 65 min, about 2.5 compute units)
+
+Run `30m:rhyeln` (commit f07357b): `rhye` at 30k steps fine-tuned to 36k with the loop, fresh optimiser; one new
+parameter block (W_Z). 16 held-out whole scans, all decoded with the noise-tuned decoder (A8b).
+
+| whole scans, Dice | K=1 | K=2 | K=4 | K=8 | K=16 | auto (mean 8.8 passes) |
+|---|---|---|---|---|---|---|
+| generated sketch alone | 0.460 | 0.464 | 0.463 | 0.462 | 0.462 | 0.462 |
+| generated sketch, then fill | 0.599 | 0.606 | 0.602 | 0.603 | 0.603 | 0.601 |
+
+True sketch alone 0.708, true sketch then fill 0.795; independent windows 0.627.
+
+Paired over the 16 scans, against K = 1: K = 2 +0.007 (standard error 0.005, better in 11 of 16), K = 4 to 16 and
+auto +0.002 to +0.004 (s.e. about 0.007). Half the gap would need +0.098.
+
+- **Gate: not adopted; looping is dropped.** The best K closes about 4% of the gap, within the scan-to-scan spread. It
+  is stable (no drop up to K = 16, and auto settles after about 9 passes), so the loop does no harm, but the sketch
+  does not get better from more passes.
+- **The extra training changed little.** At K = 1 the fine-tuned model scores as `rhye` did (0.599). Plain windows
+  are also unchanged (Dice 0.568 against 0.569), with fewer stray pieces (1,314 against 1,818 per window set, and
+  1,992 against 2,582 on whole scans). That clean-up comes from the 6k extra steps, not from the loop, because plain
+  windows never loop.
+- **What this says.** Re-reading its own coarse output does not let the model draw a better coarse body. The weak
+  link is still the generated sketch (0.46 against 0.71 for the true one), and it is not a depth-of-reasoning
+  problem that more passes fix. The next route for the sketch is open.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
