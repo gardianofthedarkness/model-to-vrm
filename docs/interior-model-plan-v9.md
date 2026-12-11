@@ -150,6 +150,7 @@ adopted until its own test shows a gain. Details are written step by step, start
   ladder of sizes up to the generator's measured code error, decoded, pieces counted. Pieces that rise steeply with
   small noise mean the decoder amplifies; the remedy would be a decoder-only fine-tune on noised codes, costed then.
   Note: our decoder is a transformer over the code grid, so a cell's output depends on its neighbours' codes.
+  Check done (M1 result); the decoder-only fine-tune is planned as **A8b** (with the M1 result, section 5).
 - **A9. Distillation with a critic. Under review (2026-12-09).** Atlas distils its finished model into an 8-step
   student (from 50 steps, guidance baked in): the motive is speed. Two parts ride along. The student trains on its
   own generated history, not on true context, which reduces drift on long rollouts (the paper says: reduces, does
@@ -574,6 +575,35 @@ a fraction of the generator's own code error (which is 0.81 of the codes' spread
 - Consequences: a decoder-only fine-tune on noised codes is a real candidate against the pieces (to be costed); the
   arms are still needed, and Dice and pieces must be read as two different faults: smooth error (Dice) and
   scattered error (pieces).
+
+**A8b. Decoder-only fine-tune on noised codes: build plan (2026-12-11, user go to plan; not yet run).**
+- **Why now.** CoordAE (Yang et al., arXiv 2612.10521, 2026-12-07; images only, no code released) replaces the VAE
+  latent with coordinates into shared learned grids. Not adopted as a whole: its 130M generator does not beat the
+  VAE baseline in its own table (gFID 1.67 against LightningDiT 1.35), its reconstruction is worse (rFID 0.92 against
+  0.28), and switching would mean re-encoding every scan and retraining every generator, for a gap that is mostly
+  generation (true codes 0.98 Dice, generated 0.54), not reconstruction. Its one ingredient with a large ablation
+  effect is noise on the latent while the decoder trains: nearby latents must decode alike (without it rFID 0.96 ->
+  4.75, gFID 10.6 -> 14.3). That is the remedy M1 already pointed to for our scattered-error confetti.
+- **What changes.** The encoder is frozen, so every code, every generator checkpoint and every saved sample stays
+  valid; only the decoder moves. Starting point: `t2u_ae/8_set_rk8/ae.pt`.
+- **Training.** Same data, crops and set loss as the autoencoder's own training (`t1_ae_job.py`). Each crop's true
+  codes get scattered Gaussian error with a size drawn evenly from 0 to 1/4 of the generator's measured code error
+  (M1: the scattered remainder is about 1/8 to 1/4 of it; 0 keeps clean reconstruction in the mix). The loss is on the
+  true labels, so the decoder learns to read a slightly wrong code as the nearest clean layout.
+- **Scoring (local, free once trained).** (1) True codes: Dice and pieces must not fall (ceiling 0.983 Dice, 979
+  pieces). (2) M1's tolerance ladder again: pieces against error size. (3) Rescore the saved samples of `rh`, `rhy`
+  and the sketch run with the new decoder: pieces and Dice, against the old decoder on the same codes.
+
+| run | card | time | cost |
+|---|---|---|---|
+| plumbing test | local | about 10 min | none |
+| decoder fine-tune | Colab L4 | about 1 h | about 3 compute units |
+| rescoring (true codes, ladder, three arms' samples) | local | under 20 min each | none |
+
+- **Gate.** Adopted as the decoder for all later scoring if generated samples lose at least a third of their excess
+  pieces (pieces above the true-code decoding) with Dice not lower, and true-code Dice drops by no more than 0.005.
+  If pieces fall but generated Dice falls too, the decoder is smoothing real thin structure away: not adopted, and the
+  piece clean-up (A8 steps 1-2) stays the route.
 
 **M2 result (2026-12-09, 12 whole scans, `v9_checks/anchors.json`).** True codes with everything but the anchors
 zeroed, three tokens of gap between anchors; agreement with the truth inside the anchors:
