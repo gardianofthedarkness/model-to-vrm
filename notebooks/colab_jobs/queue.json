@@ -438,6 +438,15 @@
     "LOOP_K": "1,2,4,8,16,auto",
     "LOOP_S": "1"
    }
+  },
+  {
+   "id": "v9_4e_vsd_ts",
+   "note": "plan v9 4e step 0 (user go 2026-12-11): TotalSegmentator total, appendicular_bones, tissue_types, body on 6 VSD lower-limb scans, for hands and feet",
+   "job": "vsd_ts_job.py",
+   "min_gb": 12,
+   "env": {
+    "SCANS": "004_Lower_limb,031_Lower_limb,006_Lower_limb,029_Lower_limb,018_Lower_limb,007_Lower_limb"
+   }
   }
  ]
 }
