@@ -583,8 +583,9 @@ auto +0.002 to +0.004 (s.e. about 0.007). Half the gap would need +0.098.
   does not get better from more passes.
 - **The extra training changed little.** At K = 1 the fine-tuned model scores as `rhye` did (0.599). Plain windows
   are also unchanged (Dice 0.568 against 0.569), with fewer stray pieces (1,314 against 1,818 per window set, and
-  1,992 against 2,582 on whole scans). That clean-up comes from the 6k extra steps, not from the loop, because plain
-  windows never loop.
+  1,992 against 2,582 on whole scans). Most of that is the decoder, not the training: `rhye` was scored with the
+  old decoder, and the new one alone takes about 19% off `rhye`'s pieces (A8b table), which puts it near 1,480. The
+  rest (about 11%) comes from the 6k extra steps, not from the loop, because plain windows never loop.
 - **What this says.** Re-reading its own coarse output does not let the model draw a better coarse body. The weak
   link is still the generated sketch (0.46 against 0.71 for the true one), and it is not a depth-of-reasoning
   problem that more passes fix. The next route for the sketch is open.
