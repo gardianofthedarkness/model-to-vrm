@@ -58,6 +58,14 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         and agreement at window seams against away from them. WHOLE=1 runs the chain and independent assemblies for
         an arm without s. Both also assemble outside in, ring by ring from the shell, each window given the rings
         already made (onion: after an anchor pass, s arms only; onion_plain: without anchors). WHOLE_MODES picks them
+  e = whole-body first sketch (plan v9 4c, body_sketch.py): sketch tokens, one per block of SKETCH_B (3: 48 mm) fine
+        tokens per side, holding SKETCH_CONTENT (mean: the block's mean code; pca: 64 principal components of its codes),
+        with their own input layer, output head and kinds. A third of the windows each: plain; sketch windows (all
+        sketch tokens of the scan from noise at one level, with the sketch shell, skeleton and source); fill windows
+        (W fine tokens at one level plus every sketch token of the scan noised at its own level s, drawn evenly; loss on
+        the fine tokens only). The final evaluation assembles whole validation scans: the sketch alone expanded to fine
+        codes (true and generated), sketch then fill at the levels SKETCH_S (default 1,0.9,0.75,0.5; true sketch at 1),
+        and independent windows
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -123,8 +131,9 @@ def arm_main(arm, sp, out):
     AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
     LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
     assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
-    DY, DQ = 'y' in flags, 'q' in flags
-    assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
+    DY, DQ = 'y' in flags, 'q' in flags; SKE = 'e' in flags
+    assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
+    assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
     def add_depth(sc, c):
         """A11: depth below the skin and nearest skin point per token (units of cen); skeleton tokens take the nearest token's"""
@@ -200,7 +209,12 @@ def arm_main(arm, sp, out):
     LZ = (2 * TOKEN_STEP, float(max(s_.dep.max() for s_ in SC))) if DEP is not None else None
     if DY: log(arm, 'depth axis: wavelengths from %.2f to %.2f (units of cen)' % LZ)
     if DQ: q_ = np.concatenate([s_.pos_b - s_.cen for s_ in SC[:50]]); log(arm, 'foot positions: median shift from the grid place %.3f (units of cen)' % float(np.median(np.linalg.norm(q_, axis=1))))
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    SKB, SKC, SKR = E('SKETCH_B', 3), E('SKETCH_CONTENT', 'pca'), None
+    if SKE:
+        import body_sketch as bk
+        SKR = bk.Sketcher(SKB, SKC, SC, np.random.default_rng(7)); SKD = [SKR.tokens(sc_) for sc_ in SC]; SKV = {c: SKR.tokens(VS[c]) for c in VS}
+        log(arm, 'sketch: %d mm blocks, content %s%s; sketch tokens per scan median %d, max %d' % (16 * SKB, SKC, ' (64 components keep %.3f of the variance)' % SKR.kept if SKC == 'pca' else '', int(np.median([len(k['cen']) for k in SKD])), max(len(k['cen']) for k in SKD)))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -254,7 +268,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -401,6 +415,28 @@ def arm_main(arm, sp, out):
                     with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
                     z[hid] += v[hid] / ST
             return z
+        if mode.startswith('sk'):                                                      # plan v9 4c: sketch alone, or sketch then fill at level s
+            sk = SKV[sc.case]; u = bk.Union(sc, sk)
+            if sc.case not in GSK:                                                       # one generated sketch per scan, shared by every level
+                gr = np.random.default_rng(11); ii, ss, cc = bk.sketch_window(u, 10 ** 9, gr); z = gr.standard_normal((len(ii), 64)).astype(np.float32)
+                with torch.no_grad():
+                    for k in range(ST):
+                        b = batch([(u, ii, ss, cc, z, np.full(len(ii), k / ST, np.float32))], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): z = z + fl(b).float()[0].cpu().numpy() / ST
+                GSK[sc.case] = z
+            zs = sk['z1'] if 'true' in mode else GSK[sc.case]
+            if mode.startswith('sketch_only'): return SKR.expand(zs, sk), np.zeros(N, np.int64), 1
+            lev = float(mode.split('@')[1]); zn = (1 - lev) * np.random.default_rng(12).standard_normal(zs.shape).astype(np.float32) + lev * zs
+            wins, own = bs.cover(sc, W, srng, A, 0)
+            for q, (ii, ss, cc, _, nw) in enumerate(wins):
+                iu = np.concatenate([ii, u.sk_ids]); z = np.concatenate([srng.standard_normal((len(ii), 64)).astype(np.float32), zn]); hid = np.r_[np.ones(len(ii), bool), np.zeros(u.Ns, bool)]
+                with torch.no_grad():
+                    for k in range(ST):
+                        b = batch([(u, iu, ss, cc, z, np.where(hid, k / ST, lev).astype(np.float32))], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
+                        z[hid] += v[hid] / ST
+                kk = own[ii] == q; kk[nw:] = False; Z[ii[kk]] = z[:len(ii)][kk]
+            return Z, own, len(wins)
         if mode.startswith('onion'):                                                   # outside in: ring by ring from the shell, each window given the rings already made (and the anchors)
             if mode == 'onion':
                 A = bs.anchors(sc, bs.FRAC[1], bs.middle(sc), W // 2); ii, ss, cc = bs.anchor_pass(sc, W, srng, A); Z[A] = gen(ii, ss, cc, np.ones(len(ii), bool)); done[A] = True
@@ -426,6 +462,7 @@ def arm_main(arm, sp, out):
         for q, (ii, ss, cc, _, nw) in enumerate(wins):
             hid = ~done[ii]; z = gen(ii, ss, cc, hid); k = hid & (own[ii] == q); k[nw:] = False; Z[ii[k]] = z[k]
         return Z, own, len(wins)
+    GSK = {}
     def whole_eval(scans, modes):
         fl.eval(); out = {}; kept = {}; wr = np.random.default_rng(4)
         for c in scans:
@@ -457,7 +494,7 @@ def arm_main(arm, sp, out):
     for step in range(s0, S + 1):
         if 'w' in flags: pick = rng.choice(len(SC), B, p=last / last.sum())
         else: pick = rng.integers(len(SC), size=B)
-        items = []
+        items = []; FILLN = []
         for j in pick:
             if HS and rng.random() < HS:
                 j, h = HEAD[rng.integers(len(HEAD))]; sc = SC[j]; ii, ss, cc = window(sc, W, rng, centre=int(h[rng.integers(len(h))]))
@@ -467,6 +504,14 @@ def arm_main(arm, sp, out):
                 ii, ss, cc = window(sc, W, rng)
             else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
             hid = None
+            if SKE:
+                kind = int(rng.integers(3))                                               # plain, sketch window, fill window
+                if kind:
+                    u = bk.Union(sc, SKD[j])
+                    if kind == 1: ii, ss, cc = bk.sketch_window(u, W, rng); t = np.full(len(ii), draw(rng, 1)[0], np.float32); nf = 0
+                    else: ii, ss, cc, nf = bk.fill_window(u, W, rng); t = np.r_[np.full(nf, draw(rng, 1)[0]), np.full(len(ii) - nf, rng.random())].astype(np.float32)
+                    items.append((u, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t)); FILLN.append(nf); continue
+                FILLN.append(0)
             if SP:
                 kind = int(rng.integers(3)); clean = None                              # plain, anchor pass, fill
                 if kind: A_ = bs.anchors(sc, bs.draw_frac(rng), rng.integers(len(sc.idx)), W // 2)
@@ -494,6 +539,9 @@ def arm_main(arm, sp, out):
             b['xt'] = (1 - tv) * torch.randn_like(x1) + tv * x1; b['tv'] = tv[..., 0]; kb = (x1 != 0) & b['mask_i'][..., None]
             if DP: m &= torch.zeros_like(m)                                                # codes at or near clean: their velocity target is noise
         if SP: m &= b['t'] < 1
+        if SKE:                                                                           # fill windows: no loss on the sketch context
+            for q, nf in enumerate(FILLN):
+                if nf: m[q, nf:] = False
         if 'f' in flags:
             for q, (sc, ii, *_r) in enumerate(items): m[q, :len(ii)] &= torch.tensor(~sc.flag[ii], device=dev)
         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b)
@@ -544,8 +592,9 @@ def arm_main(arm, sp, out):
     if E('MASKEVAL', 0) and not (DY or DQ):
         mw, ms = mask_eval(va[:E('NFINAL', len(va))]); EXTRA['final_completion'] = ms; EXTRA['windows_completion'] = mw
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
-    if SP or E('WHOLE', 0):
-        wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], (os.environ['WHOLE_MODES'].split(',') if os.environ.get('WHOLE_MODES') else ['spread', 'spread_true', 'spread_near', 'chain', 'indep', 'onion', 'onion_plain'] if SP else ['chain', 'indep', 'onion_plain'])); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
+    if SP or SKE or E('WHOLE', 0):
+        SKM = ['sketch_only_true', 'sketch_only', 'sk_true@1'] + ['sk_gen@%g' % float(q) for q in os.environ.get('SKETCH_S', '1,0.9,0.75,0.5').split(',')] + ['indep']
+        wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], (os.environ['WHOLE_MODES'].split(',') if os.environ.get('WHOLE_MODES') else ['spread', 'spread_true', 'spread_near', 'chain', 'indep', 'onion', 'onion_plain'] if SP else SKM if SKE else ['chain', 'indep', 'onion_plain'])); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
         np.savez_compressed(os.path.join(out, 'whole.npz'), **wk); log(arm, 'whole scans', json.dumps(ws))
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
              loss_last500=float(np.mean(hist[-500:])) if hist else None, val_loss_curve=vhist, sample_curve=shist, final=summ, windows=res, **EXTRA)
@@ -561,7 +610,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'body_sketch.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):

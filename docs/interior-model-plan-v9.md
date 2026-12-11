@@ -444,7 +444,22 @@ content that keeps the layout, compared with the true-anchor content of stage 2.
 coarse autoencoder (block of codes to 64 numbers and back) is trained first on a small card. That fallback is the
 only new model this plan may need.
 
-**Step 1. Build (flag `w`, on top of `rh`).**
+**Step 0 result (2026-12-11, local; `sketch_step0.py`, 10 held-out scans; PCA fitted on 60 training scans' blocks).**
+Whole scans decoded with the block content given back to every body token; mean per-structure Dice at 2 mm, and
+layout = agreement of the majority structure per 16 mm token.
+
+| content | 48 mm: Dice / layout | 64 mm: Dice / layout |
+|---|---|---|
+| block mean (all tokens) | 0.345 / 0.537 | 0.225 / 0.441 |
+| block mean (body tokens) | 0.369 / 0.565 | 0.264 / 0.483 |
+| 64 principal components | **0.702 / 0.858** | 0.567 / 0.780 |
+| autoencoder on true codes (ceiling) | 0.983 / 0.995 | |
+
+64 components keep 72% of a 48 mm block's code variance (66% at 64 mm). A mean throws the layout away; 64 components
+at 48 mm keep it (0.70 Dice already above the true-anchor whole scans, 0.659). **Chosen: 48 mm, PCA content; no coarse
+autoencoder needed.**
+
+**Step 1. Build (flag `e`, since `w` was taken by loss-weighted sampling; on top of `rhy`, the A11 default).**
 - A fifth token kind, *sketch*: its own input layer and output head (64 numbers each), placed at the block centre.
   Rotary positions as for every other token (the wavelengths already reach the longest scan).
 - The shell at sketch size: shell tokens averaged into the same blocks.

@@ -32,7 +32,7 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
@@ -46,7 +46,9 @@ class BodyFlow(nn.Module):
         code output is unchanged. Without b['xt'] the detail is pure noise at time 0 (the code phase).
         daxis: plan v9 A11 (user, 2026-12-10). With rot, a fourth rotary axis: each token's depth below the skin
         (b['idep'], b['sdep'], b['kdep']; the source token unturned), wavelengths from lamz (two token steps to the
-        deepest point). The head's channel pairs are shared out evenly over x, y, z and depth."""
+        deepest point). The head's channel pairs are shared out evenly over x, y, z and depth.
+        sketch: plan v9 4c (body_sketch.py). Sketch tokens (b['isk']) and sketch shell tokens (b['sisk']) are two more
+        kinds, each with its own embedding; sketch tokens have their own input layer and output head (C numbers)."""
         super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
@@ -63,7 +65,10 @@ class BodyFlow(nn.Module):
         s.kin = nn.Linear(12, d); s.src = nn.Embedding(nsrc, d); s.age = nn.Linear(2, d); s.sex = nn.Embedding(3, d)
         s.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, d // 64, 4 * d, dropout=0.0, batch_first=True, norm_first=True, activation='gelu'), layers)
         s.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out[1].weight); nn.init.zeros_(s.out[1].bias)
-        s.lf = lf; s.detail = None
+        s.lf = lf; s.detail = None; s.sketch = sketch
+        if sketch:
+            s.kind2 = nn.Embedding(2, d); s.zin2 = nn.Linear(C, d)                                             # 0 sketch, 1 sketch shell
+            s.out2 = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out2[1].weight); nn.init.zeros_(s.out2[1].bias)
         if lf:
             DV = DVOX * DBITS; s.vin = nn.Sequential(nn.Linear(DV, 128), nn.Linear(128, d)); s.tin2 = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
             s.vout = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, DV)); nn.init.zeros_(s.vout[1].weight); nn.init.zeros_(s.vout[1].bias)
@@ -74,12 +79,15 @@ class BodyFlow(nn.Module):
     def forward(s, b):
         """b: dict of batched tensors (B = 1 window per item, padded): zt (B,N,C), t (B,N), pos, seg, segpos, mask_i (B,N);
         sfeat (B,M,65), spos, sseg, ssegpos, mask_s; skel (B,K,12), kseg, mask_k; src (B,), age (B,2), sex (B,)"""
-        hi = s.zin(torch.cat([b['zt'], b['ifeat']], -1) if s.geo else b['zt']) + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos']) + s.kind.weight[0]
+        zi = s.zin(torch.cat([b['zt'], b['ifeat']], -1) if s.geo else b['zt']) + s.kind.weight[0]
+        if s.sketch: zi = torch.where(b['isk'][..., None], s.zin2(b['zt']) + s.kind2.weight[0], zi)
+        hi = zi + s.temb(b['t']) + s.place(b['pos'], b['seg'], b['segpos'])
         if s.lf:
             xt = b.get('xt'); tv = b.get('tv')
             if xt is None: xt = torch.randn(*b['zt'].shape[:2], DVOX * DBITS, device=b['zt'].device); tv = torch.zeros_like(b['t'])
             hi = hi + s.vin(xt) + s.temb(tv, s.tin2)
         hs = s.fin(b['sfeat']) + s.place(b['spos'], b['sseg'], b['ssegpos']) + s.kind.weight[1]
+        if s.sketch: hs = torch.where(b['sisk'][..., None], hs - s.kind.weight[1] + s.kind2.weight[1], hs)
         hk = s.kin(b['skel']) + s.seg(b['kseg']) + s.kind.weight[2]
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
         h = torch.cat([hi, hs, hk, hf], 1)
@@ -92,7 +100,8 @@ class BodyFlow(nn.Module):
         o = s.run(h, pad, ang)
         if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
         if s.lf: s.detail = s.vout(o[:, :hi.shape[1]])
-        o = s.out(o[:, :hi.shape[1]])
+        oi = o[:, :hi.shape[1]]; o = s.out(oi)
+        if s.sketch: o = torch.where(b['isk'][..., None], s.out2(oi).to(o.dtype), o)
         if s.xpred: o = (o.float() - b['zt']) / (1 - b['t']).clamp(min=TMIN)[..., None]              # clean-code output -> velocity (t = 1 is clean)
         return o
     def run(s, h, pad, ang=None):
@@ -152,7 +161,7 @@ def batch(items, dev):
     C = items[0][0].z1.shape[1]
     out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), idep=(B, N), sdep=(B, M), kdep=(B, K), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
     for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
-    for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K)).items(): out[k] = np.zeros(s, bool)
+    for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K), isk=(B, N), sisk=(B, M)).items(): out[k] = np.zeros(s, bool)
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):
         n, m, k = len(ii), len(ss), len(sc.skel); z1 = sc.z1[ii]
         out['zt'][b, :n] = (1 - t[:, None]) * z0 + t[:, None] * z1; out['ifeat'][b, :n] = sc.feat[ii, :64]; out['v'][b, :n] = z1 - z0; out['t'][b, :n] = t
@@ -164,6 +173,7 @@ def batch(items, dev):
         if getattr(sc, 'dep', None) is not None:                                            # plan v9 A11: depth below the skin, units of cen
             out['idep'][b, :n] = sc.dep[ii]; out['sdep'][b, :m] = sc.dep[ss]
             if k: out['kdep'][b, :k] = sc.kdep
+        if getattr(sc, 'isk', None) is not None: out['isk'][b, :n] = sc.isk[ii]; out['sisk'][b, :m] = sc.isk[ss]   # plan v9 4c: sketch tokens
         out['src'][b] = sc.src; out['age'][b] = sc.age; out['sex'][b] = sc.sex
     for b in range(B):                                                                   # padding positions of the segment ids
         out['seg'][b, ~out['mask_i'][b]] = 0; out['sseg'][b, ~out['mask_s'][b]] = 0
