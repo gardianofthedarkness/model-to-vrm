@@ -633,6 +633,30 @@ a fraction of the generator's own code error (which is 0.81 of the codes' spread
   If pieces fall but generated Dice falls too, the decoder is smoothing real thin structure away: not adopted, and the
   piece clean-up (A8 steps 1-2) stays the route.
 
+**A8b result (2026-12-11).** Fine-tune: Colab L4, 46 min, 6,000 steps, noise up to 0.2025 of the code spread
+(`t2u_ae_nz/8_set_rk8n`, code 612880f). Its own check on the 57 held-out scans' true codes: Dice 0.9848 (old
+0.9842), held-out loss 0.0302 (old 0.0311). Rescoring (local, `a8b_rescore.py`, `dec_ft/a8b_rescore.json`): the
+same codes decoded by both decoders on 33 held-out windows (every fourth of the 130); pieces are counted per leaf
+here, so compare them only between the two decoders, not with M1's counts.
+
+| codes | pieces, old decoder | pieces, new | Dice, old | Dice, new |
+|---|---|---|---|---|
+| true codes | 2,295 | 2,090 | 0.981 | 0.982 |
+| + 1/8 of the generator's error, scattered | 2,452 | 2,148 | 0.977 | 0.979 |
+| + 1/4 | 3,188 | 2,406 | 0.968 | 0.972 |
+| + 1/2 | 8,420 | 4,409 | 0.920 | 0.944 |
+| `rh` samples | 3,743 | 2,959 | 0.530 | 0.532 |
+| `rhy` samples | 3,736 | 2,955 | 0.547 | 0.550 |
+| `rhye` (sketch run) samples | 3,351 | 2,725 | 0.580 | 0.582 |
+
+- **Gate passed; adopted.** Generated samples lose 21% of all pieces; of their excess over true-code decoding, `rhy`
+  keeps 865 of 1,442 with each decoder's own baseline (40% gone) or 660 against the old baseline (54% gone). Dice is
+  not lower anywhere (slightly higher), and true-code Dice rose rather than fell.
+- The decoder is now about twice as tolerant of scattered error (half the generator's error: 4,409 pieces against
+  8,420). It does not touch the smooth error: Dice on generated codes moves by only 0.002-0.003.
+- From now on all arms are scored with `t2u_ae_nz/8_set_rk8n`; the encoder is unchanged, so every code set and
+  generator stays valid. Numbers above this line were scored with the old decoder.
+
 **M2 result (2026-12-09, 12 whole scans, `v9_checks/anchors.json`).** True codes with everything but the anchors
 zeroed, three tokens of gap between anchors; agreement with the truth inside the anchors:
 
