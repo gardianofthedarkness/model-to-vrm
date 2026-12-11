@@ -590,6 +590,69 @@ auto +0.002 to +0.004 (s.e. about 0.007). Half the gap would need +0.098.
   link is still the generated sketch (0.46 against 0.71 for the true one), and it is not a depth-of-reasoning
   problem that more passes fix. The next route for the sketch is open.
 
+## 4e. Shell-native autoencoder: tokens laid out by skin position and depth (2026-12-11, user's idea, for review)
+
+**The idea.** Today the autoencoder cuts the body into 16 mm cubes and the shell only enters the generator as a
+condition. Here the token layout itself comes from the shell. Each token is a column under a patch of skin (about
+16 mm across), cut into depth slabs. Inside a token the 4 mm samples sit on (along skin, along skin, depth) axes, not
+x, y, z. The autoencoder is the same network with the same 64 numbers per token, trained on these resampled blocks.
+Decoding maps each voxel back through the token whose column holds it. The generator then gets skin position plus
+depth as its native position, with no extra position input.
+
+**Shared motivation (checked against ours).**
+- The shell is where we start: in this layout every token sits directly under its own patch of the input surface.
+- Layers parallel to the skin (skin, fat, fascia, superficial muscle; fascia is a priority tissue) are flat planes in
+  this layout. In cubes they are 4 mm staircases cutting through tokens at angles.
+- Thin cylinders (fingers, toes, wrists, and later the limbs in general): a finger is about 15-20 mm across, one or two
+  16 mm cubes, mostly empty. In shell coordinates its cross-section is resolved from skin to axis, and the columns
+  converge onto the bone.
+- Measured: depth difference predicts "same tissue" far better than grid distance (AUC 0.66-0.74 against 0.55-0.60,
+  section 4b, body-shaped grid check). Limbs gain most (0.79 with depth only).
+
+**What earlier tests say against it, and how this plan differs.**
+- Body-shaped cells lost in the trunk (Dice 0.54-0.64 against 0.70-0.75 for cubes). That test kept **one label per
+  cell**. A 64-number token holds a whole block, so the fair test compares blocks at equal code size, not single
+  labels.
+- Deep trunk columns converge on the centre lines and become long wedges crossing organs. The trunk's inside is not
+  layered by depth. So two layouts are tested: **shell everywhere**, and **shell band** (shell tokens down to a depth
+  chosen from data, where the depth signal fades, and cubes below it). Limbs, hands and feet would be all band.
+- Folding at concave places (armpit, groin, and between fingers) was about 5% with the harmonic depth field. It is
+  measured on hands.
+- Skin-point positions in the generator (`rhyq`) gave 15% more stray pieces. That was a position frame on top of cube
+  tokens, not a different layout, so it does not decide this.
+
+**Data.** The TotalSegmentator scans have no hands or feet (labels stop at the humerus and femur). Hands and feet come
+from VSD whole-body CT (D2, adults): TotalSegmentator `appendicular_bones` (licensed task, private job) plus tissue by
+CT value (fat, muscle, skin) on 3 to 4 scans for step 0. Outside the labelled set is unknown, per the partial-data
+rule.
+
+**Step 0. Free check: how much survives a 64-number code in each layout (local, about 15 min per scan).** PCA-64 per
+token stands in for the learned autoencoder, as it did for the sketch (4c step 0). Same token count in both layouts.
+- Scans: 6 TotalSegmentator held-out scans (trunk, arms, thighs) plus 3 VSD hands and feet.
+- Per layout (cubes / shell everywhere / shell band at 2-3 band depths): the resampling round trip alone (the
+  ceiling), then PCA-64 reconstruction.
+- Reported by tissue and depth band. Read hardest on skin, fat layer, muscle near the skin, finger and toe bones, and
+  the trunk organs (to see the loss there).
+- Folding share on hands and feet.
+
+**Gate for step 1.** A shell layout must beat cubes on the thin and layered tissues (skin, fat layer, finger and toe
+bones) by more than the scan-to-scan spread, without losing overall. If it wins only in the band or the limbs, the
+hybrid (shell band + cubes) is what goes on, and its seam between the two token kinds gets its own check.
+
+**Step 1. Learned autoencoder smoke (only if step 0 passes).** The same `BodyAE` on shell blocks against the cube
+autoencoder, both at the same short step count on about 200 scans. Gate per tissue (eye and air first, as always),
+then thin and layered tissues.
+
+**Step 2. Generator arm (only if step 1 passes).** Encode codes in the new layout; `30m:rhy` at 14k steps on them
+against `rhy` on cubes, scored on the same held-out windows after decoding back to voxels.
+
+| step | card | time | cost |
+|---|---|---|---|
+| 0: VSD hand/foot labels (3-4 scans) | Colab T4 | about 30 min | about 1 compute unit |
+| 0: layout and PCA check | local | about 2 h in short runs | none |
+| 1: autoencoder smoke, two arms | Colab L4 | about 2 h | about 5 compute units |
+| 2: generator arm | Colab L4 | about 3 h | about 7 compute units (asked first, with the step 1 result) |
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
