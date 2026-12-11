@@ -7,7 +7,11 @@ its own class, plain cross-entropy), optional flags after a second colon (T1b): 
 uniformly, then one of the tokens holding it), s = Skeleton Recall loss on body_skel_v1 (body_skel.py; set form only);
 topology test (T1c): c = clDice per leaf with a truth skeleton, b = Betti matching 3D (Stucki et al. 2024; the C++ matcher
 built here, loss from github.com/ProninEgorDm/TopologyLosses) on the leaf each leaf-balanced crop was drawn for (needs r),
-k = curve head (extra output: the medial field, 1 on a structure's centre line, 0 at its wall). SCORE=1: after training,
+k = curve head (extra output: the medial field, 1 on a structure's centre line, 0 at its wall);
+n = decoder-only fine-tune on noised codes (plan v9 A8b): starts from INIT (an autoencoder in the repo), the encoder
+frozen; each crop's codes (the encoder's means) get scattered Gaussian error of size u * NOISE_REL * the spread of the
+crop's body-cell codes, u drawn evenly from 0 to 1 per crop (NOISE_REL: the largest size, as a share of the code
+spread; M1 measured the generator's error at 0.81 of it, the scattered part at 1/8 to 1/4 of that); learning rate LR. SCORE=1: after training,
 per-structure scores (t1_eval.py) and the speck / split / hole breakdown (t1_islands.py) on the validation scans, in the job.
 Scans of the D5 held-out list (data/heldout_body_v1.json) are never trained on. Same scans, crops, steps and seed for every arm; arms run as parallel processes
 on one GPU (PAR at a time). Each arm: train, then reconstruct whole validation scans and score them (set accuracy,
@@ -16,7 +20,8 @@ picks the latent size and the target form before T2.
 Inputs: <CACHE>/ (body_cache_job.py). Uploads <OUT>/<arm>/ (ae.pt every 2,000 steps and at the end, result.json, log)
 and <OUT>/summary.json; an arm whose result.json is already in the repo is skipped (resume).
 env: COMMIT, CACHE (body_cache_v1), SKEL (body_skel_v1), SPLIT (an earlier run's split.json in the repo), OUT (t1_ae), ARMS (16:set,32:set,64:set,16:node,32:node,64:node), PAR (3), STEPS
-(10000), NTRAIN (100), NVAL (20), BS (4), CROP (8), KLW (1e-4), AE_D (256), AE_DEPTH (8), CODE_DIR / LOCAL (tests).
+(10000), NTRAIN (100), NVAL (20), BS (4), CROP (8), KLW (1e-4), AE_D (256), AE_DEPTH (8), INIT, NOISE_REL, LR (3e-4),
+CODE_DIR / LOCAL (tests).
 args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
@@ -55,7 +60,13 @@ def arm_main(arm, cdir, out, tr, va):
     rng = np.random.default_rng(0); torch.manual_seed(0)
     P = 4 if '8' in flags else 8; NREF = 3 if 'f' in flags else 1                  # flag 8: 8 mm tokens; flag f: deeper 2 mm refiner
     ae = BodyAE(NT, nout, C=C, P=P, d=E('AE_D', 256), depth=E('AE_DEPTH', 8), curve='k' in flags, nref=NREF).to(dev)
-    opt = torch.optim.AdamW(ae.parameters(), lr=3e-4, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-4, total_steps=S, pct_start=0.05)
+    NZ = 'n' in flags; LR = E('LR', 3e-4)
+    if NZ:                                                                               # A8b: start from INIT, train the decoder only
+        ci = torch.load(os.environ['INIT_LOCAL'], map_location=dev, weights_only=False); ae.load_state_dict(ci['state_dict'])
+        for m_ in (ae.emb, ae.patch, ae.enc, ae.en, ae.to_lat):
+            for p_ in m_.parameters(): p_.requires_grad_(False)
+        NREL = E('NOISE_REL', 0.2); log(arm, 'decoder-only fine-tune from', os.environ.get('INIT'), 'noise up to %.3f of the code spread' % NREL)
+    opt = torch.optim.AdamW([p_ for p_ in ae.parameters() if p_.requires_grad], lr=LR, weight_decay=0.01); sched = torch.optim.lr_scheduler.OneCycleLR(opt, LR, total_steps=S, pct_start=0.05)
     os.makedirs(out, exist_ok=True); hist = []; hist_s = []; vhist = []; tt = time.time(); torch.cuda.reset_peak_memory_stats(); s0 = 1
     if os.path.exists(os.path.join(out, 'ae.pt')):                                      # resume after a lost session
         ck = torch.load(os.path.join(out, 'ae.pt'), map_location=dev, weights_only=False)
@@ -82,7 +93,15 @@ def arm_main(arm, cdir, out, tr, va):
         else: pick = [(c, None) for c in rng.choice(tr, BS)]; drawn = None
         cr = [crop(Z[c]['nodes'], Z[c]['idx'], CROP, rng, OUTS, centre=ce, extra=SK[c] if SK else None, extra_fill=NONE) for c, ce in pick]
         x = torch.tensor(np.stack([q[0] if SK else q for q in cr]).astype(np.int64), device=dev); ae.train()
-        with torch.autocast('cuda', dtype=AMP): lg = ae(to_input(x, NONE, NT))
+        if NZ:                                                                           # codes = the frozen encoder's means, plus scattered error sized per crop
+            with torch.no_grad(), torch.autocast('cuda', dtype=AMP): z = ae.encode(to_input(x, NONE, NT)).float()
+            q_ = x.shape[1] // z.shape[2]; body = ((x != OUTS) & (x != NONE)).view(x.shape[0], z.shape[2], q_, z.shape[3], q_, z.shape[4], q_).any(6).any(4).any(2)
+            sd = torch.stack([z[i][:, body[i]].std() if body[i].sum() > 1 else z[i].std() for i in range(len(z))])
+            u = torch.rand(len(z), device=dev) * NREL * sd; z = z + torch.randn_like(z) * u[:, None, None, None, None] * body[:, None].float()
+            with torch.autocast('cuda', dtype=AMP): lg = ae.decode(z)
+            ae.kl = torch.zeros((), device=dev)
+        else:
+            with torch.autocast('cuda', dtype=AMP): lg = ae(to_input(x, NONE, NT))
         nll = set_loss(lg, x, Ut, NONE) if form == 'set' else node_loss(lg, x, NONE)
         loss = nll + KLW * ae.kl; extra = 0.0
         lt = torch.where(x == NONE, torch.full_like(x, -1), lot_t[x.clamp(max=NT - 1)])                     # leaf per voxel, -1 for group / unknown
@@ -131,6 +150,9 @@ if __name__ == '__main__':
             subprocess.run('git clone -q https://github.com/nstucki/Betti-Matching-3D %s && cd %s && git checkout -q db623be7456ae451beb422af3bbcea94e9863a8f && mkdir -p build && cd build && cmake -Dpybind11_DIR=$(%s -m pybind11 --cmakedir) -DPython_EXECUTABLE=%s .. > /dev/null && make -j8 > /dev/null' % (bd, bd, sys.executable, sys.executable), shell=True, check=True)
             os.environ['PYTHONPATH'] = os.path.join(bd, 'build') + os.pathsep + os.environ.get('PYTHONPATH', ''); log('Betti matcher built')
     sys.path.insert(0, os.environ['CODE_DIR'])
+    if os.environ.get('INIT') and not os.environ.get('ARM') and not os.environ.get('INIT_LOCAL'):   # A8b: the autoencoder to fine-tune
+        from huggingface_hub import hf_hub_download
+        os.environ['INIT_LOCAL'] = os.environ['INIT'] if LOCAL else hf_hub_download(repo, os.environ['INIT'], repo_type='dataset')
     if os.environ.get('ARM'):                                                              # child process: one arm
         sp = json.load(open(os.path.join(OUT, 'split.json'))); arm_main(os.environ['ARM'], sp['cdir'], os.path.join(OUT, os.environ['ARM'].replace(':', '_')), sp['train'], sp['val']); sys.exit(0)
     if LOCAL: cdir = LOCAL

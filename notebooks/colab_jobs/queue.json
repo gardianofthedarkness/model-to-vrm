@@ -385,6 +385,29 @@
     "SKETCH_CONTENT": "pca",
     "NWHOLE": "16"
    }
+  },
+  {
+   "id": "v9_dec_ft",
+   "note": "plan v9 A8b (user go 2026-12-11): decoder-only fine-tune of the units autoencoder on noised codes; encoder frozen, so all codes and generators stay valid. Noise up to 1/4 of the generator's measured code error (M1: 0.81 of the code spread -> 0.2025)",
+   "job": "t1_ae_job.py",
+   "min_gb": 20,
+   "after": [
+    "v9_sketch"
+   ],
+   "env": {
+    "CACHE": "body_units_v1",
+    "OUT": "t2u_ae_nz",
+    "ARMS": "8:set:rk8n",
+    "INIT": "t2u_ae/8_set_rk8/ae.pt",
+    "NOISE_REL": "0.2025",
+    "LR": "1e-4",
+    "PAR": "1",
+    "NTRAIN": "2000",
+    "NVAL": "57",
+    "STEPS": "6000",
+    "VAL_CROPS": "64",
+    "SCORE": "0"
+   }
   }
  ]
 }
