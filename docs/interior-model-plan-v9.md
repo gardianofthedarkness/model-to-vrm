@@ -489,6 +489,51 @@ the true sketch already falls well short of true anchors (0.659), the sketch is 
 step 0 is revisited. If the true sketch is good but the generated one is not, the next step is own-output training
 of the fill (A9).
 
+## 4d. A12. Looped sketch pass: build plan (2026-12-11, written at the user's request; waits for the 4c result)
+
+**Source.** LoopMap (Pan et al., Meta / CMU, arXiv 2612.10865, 2026-12-07). Read verbatim: method (sec. 3), main
+results; from a summary only, not yet checked: the controlled study, ablations and training cost.
+- Finding: a trained transformer carries constraints about one hop between neighbouring items per layer, so a fixed
+  depth limits how far a chain of constraints stays consistent.
+- Recipe: run the same layers again. Pass k starts from A = X + W_Z Z(k-1) (X the input tokens, re-injected every
+  pass as an anchor; Z the last pass's output; W_Z starts at zero, so one pass is the pretrained model). Training
+  draws k from 1 to 4; the first k-1 passes run without gradients, only the last is supervised, so memory stays at
+  one pass. At test time up to 32 passes, stopping when the latent stops changing; stable far past the 4 trained.
+- Their ablation: 4 loops beat one pass through a 4x deeper network (67.6 against 62.1 pose AUC@5); passing on
+  only the state without the re-injected input fails (42-57 against 68).
+
+**Shared motivation (checked against ours).** Our windows lose the whole-body layout, and accuracy falls away from
+the skin where the shell anchors it (0.79 in the outer 16 mm, about 0.6 deeper; a step, then flat, so the fit is
+partial). Our sampler already loops in one sense: each of the 32 flow steps is a full pass that re-reads shell and
+skeleton. But all a step hands on is the noisy 64-number code per token, the kind of narrow state their ablation
+found too weak. The sketch (4c) shortens the distance (a body about 13 sketch tokens across instead of 40); looping
+adds depth. They combine.
+
+**When.** Only if the 4c result shows the generated sketch is the weak link: whole scans from the true sketch clearly
+better than from the generated one (a drop of more than the scan-to-scan spread). If the fill windows are the weak
+link instead, looping them costs about 1.6x per step; that case gets its own cost table first.
+
+**Build (flag `l`, on top of `rhye`; only the sketch windows loop).**
+- `BodyFlow`: a fusion layer W_Z (d x d, zero at start) and an optional pass count; pass 1 as today, pass k >= 2 runs
+  the same 10 layers on X + W_Z Z(k-1) with the same rotary angles and padding.
+- Training: sketch windows draw k from 1 to 4 evenly; the first k-1 passes under no_grad, loss on the last. Plain and
+  fill windows keep one pass. Starts from the `rhye` checkpoint (fine-tune, as LoopMap post-trains), so it is a short
+  run.
+- Sampling: the sketch pass uses K loops at every flow step. The fill windows are unchanged.
+- Test: the 4c whole-scan test with the generated sketch at K = 1, 2, 4, 8, 16, plus the sketch alone (expanded to
+  fine codes) at each K, against `rhye`'s own K = 1 and the true sketch. Also the latent-change stopping rule (their
+  threshold rule) against fixed K.
+
+| run | card | time | cost |
+|---|---|---|---|
+| plumbing test | local | about 10 min | none |
+| fine-tune `rhyel` from `rhye`, 6k steps (sketch windows about 2.5x cost, a third of windows) | Colab L4 | about 3 h | about 7 compute units |
+| whole-scan test at five K | same run | about 1 h | about 2 compute units |
+
+**Gate.** Adopted if the generated sketch at some K closes at least half the gap between generated and true sketch on
+whole scans, beyond the scan-to-scan spread, and stays stable (no drop) up to K = 16. If K = 1 after the fine-tune
+already matches the looped result, the gain was the extra training, not the loops, and looping is dropped.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
