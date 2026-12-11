@@ -750,6 +750,34 @@ if the groups stand in for the sketch.
 | read the method in full; free grouping check | local | about 2 h | none |
 | one arm against `rhy`, 14k steps | Colab L4 | about 3 h | about 7 compute units (asked first) |
 
+**Free grouping check: result (2026-12-11, local; `group_check.py`, results `E:/interior_data/group_check/`, also
+`v9_group_check/` in the private dataset).** 10 held-out scans, true codes, noise-tuned decoder. Tokens merged to 1/4
+and 1/8 of their count, all groups contiguous; each token gets its group's mean code. Ward clustering (merges keeping
+the within-group spread smallest, which is what a mean code loses) on: position + depth below the skin in mm
+(geometry: known from the shell at any noise level); the codes (content); both (each scaled to unit total variance,
+equal weight). Autoencoder on all tokens: Dice 0.984.
+
+| mean of 10 scans: Dice / layout | fixed blocks | geometry groups | content groups | both |
+|---|---|---|---|---|
+| 1/4 of the tokens (2x2x1 blocks) | 0.615 / 0.720 | 0.696 / 0.816 | **0.916 / 0.957** | 0.907 / 0.952 |
+| 1/8 (2x2x2 blocks) | 0.548 / 0.683 | 0.556 / 0.739 | **0.853 / 0.924** | 0.839 / 0.916 |
+
+Paired over the 10 scans against fixed blocks: geometry +0.081 Dice at 1/4 (standard error 0.011, better in 10 of
+10), layout +0.096 (10 of 10); at 1/8 Dice level (+0.008, 5 of 10), layout +0.056 (10 of 10). Content +0.30 Dice at
+both ratios (10 of 10). Picture: `E:/interior_data/group_check/s0420.png` (private).
+
+- **Gate for building: passed.** Structure-following groups hold far more than fixed blocks at the same count.
+- **The content number is a ceiling, not a fair score.** A content group's outline is itself information: it traces
+  the organs, and the 64 numbers of its mean code do not have to. A generator must produce those outlines from its own
+  noisy states, so how much of the +0.30 it can reach is exactly what a training run measures.
+- **Geometry alone is fair and still helps** at 1/4 (+0.08): the shell tells, before any code exists, which tokens
+  are likely the same tissue. So a learned affinity should take depth and position as inputs, not codes alone.
+  Adding geometry to clean content adds nothing (0.907 against 0.916): with clean codes, content says it all.
+- For the sketch (4c): fixed 48 mm blocks are 1/27 of the tokens. At 1/8 fixed blocks already lose most of the layout
+  (0.548), while content groups keep 0.853. The sketch's weak point may be its fixed blocks as much as the model.
+- Before building: read HiT's method in full (affinity, hard grouping with soft pooling, ratio loss, how the
+  ungrouping restores each token).
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
