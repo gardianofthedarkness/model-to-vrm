@@ -352,10 +352,10 @@ is what rotary does.
 - **Positions.** Per token: skin distance d (mm, from the closed body outline at 4 mm; the outline only, which the
   shell gives at generation) and the nearest skin point (the simple foot, within 0.01 AUC of the path-following one).
   Computed for all 1,226 scans on the local CPU (about 40 min), saved as `body_depth_v1` on the private dataset.
-- **Arm `rhb`:** the rotary channel pairs of each head shared over four axes, x, y, z on the grid as today plus d.
-  Depth wavelengths from two token steps to the deepest point of the scans. Shell tokens use their own depth,
-  skeleton tokens the depth at their position.
-- **Arm `rhbf`:** x, y, z replaced by the foot point, plus d (positions entirely in body terms).
+- **Arm `rhy` (planned as `rhb`):** the rotary channel pairs of each head shared over four axes, x, y, z on the grid
+  as today plus d. Depth wavelengths from two token steps to the deepest point of the scans. Shell tokens use their
+  own depth, skeleton tokens the depth at their position.
+- **Arm `rhyq` (planned as `rhbf`):** x, y, z replaced by the foot point, plus d (positions entirely in body terms).
 - Same settings as the other stage-1 arms (14k steps, depth bands and completion checks), against `rh`.
 - If one wins, the whole-body sketch (section 4c) is built on it; its sketch tokens get the same positions.
 
@@ -363,10 +363,29 @@ is what rotary does.
 |---|---|---|---|
 | depth and foot for 1,226 scans | local CPU | about 40 min | none |
 | plumbing test | local | about 10 min | none |
-| `rhb` and `rhbf` in parallel | Colab A100 | about 1.5 h | about 20 compute units |
+| `rhy` and `rhyq` in parallel | Colab A100 | about 1.5 h | about 20 compute units |
 
 Gate: held-out Dice and the depth bands against `rh` (0.529; 0.790 / 0.609 / 0.606 / 0.587), beyond the arms'
 run-to-run spread.
+
+**Result (2026-12-10, Colab L4, both arms in parallel, 3.3 h; code 6cc4fd3; `v9_arms/30m_rhy|rhyq`,
+`v9_arm_checks/30m_rhy|rhyq`).** 130 held-out windows, same seed and scoring as `rh`.
+
+| arm | Dice | set accuracy | pieces (truth 372) | val loss | depth bands 0-16 / 16-32 / 32-64 / 64+ mm |
+|---|---|---|---|---|---|
+| `rh` (grid only) | 0.529 | 0.668 | 2,076 | 0.435 | 0.790 / 0.609 / 0.606 / 0.587 |
+| `rhy` (grid + depth) | **0.542** | **0.680** | 2,119 | 0.436 | **0.797 / 0.626 / 0.619 / 0.593** |
+| `rhyq` (skin point + depth) | 0.540 | 0.678 | 2,395 | 0.470 | 0.795 / 0.626 / 0.618 / 0.590 |
+
+- **`rhy` wins, by a small but steady margin.** Paired over the 130 windows: +0.013 mean Dice per window (95% interval
+  +0.009 to +0.017), better in 89 of 130. Every region gains; thorax most (0.477 → 0.497), femur least (+0.003).
+  All four depth bands rise, most in the 16-64 mm middle (+0.013 to +0.017). Pieces +2%; free in compute.
+- **`rhyq` loses on pieces:** +15% stray pieces and a worse validation loss. Replacing x, y, z by the nearest skin
+  point merges tokens that share a skin point but sit far apart inside the body; grid x, y, z plus depth keeps both.
+- The interval covers window-to-window variation only; a second training seed was not run. Taken as real but modest:
+  depth is kept, not a breakthrough.
+- **Decision:** `rhy` positions (grid x, y, z + skin depth) become the default; the whole-body sketch (4c) is built on
+  them, its sketch tokens taking the same depth axis.
 
 ## 4c. Whole-body first sketch: build plan (2026-12-10, for review)
 
