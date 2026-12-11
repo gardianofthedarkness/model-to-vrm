@@ -364,7 +364,7 @@
    "id": "v9_sketch",
    "note": "whole-body first sketch (plan v9 4c, user go 2026-12-11): rhy + flag e, 48 mm sketch tokens holding 64 principal components of their codes; plain / sketch / fill windows; whole-scan test sketch-then-fill vs independent windows",
    "job": "t3_flow_job.py",
-   "min_gb": 30,
+   "min_gb": 20,
    "env": {
     "CACHE": "body_units_v1",
     "CODES": "codes_t2u",
