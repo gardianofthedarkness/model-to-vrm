@@ -18,6 +18,7 @@ import os, sys, math, numpy as np, torch, torch.nn as nn
 TOKEN_STEP = 8 * 2.0 / 100.0                                                             # distance between neighbouring tokens, in the units of Scan.cen
 TMIN = 0.05                                                                              # clean-code output: floor of the distance to the clean end in the velocity (Atlas, App. B.2)
 DBITS = 6                                                                                # latent forcing: one voxel label as 6 sign bits (51 decoder classes < 64; analog bits, Chen et al. 2023)
+LOOP_MAX = 32                                                                            # A12 stopping rule: at most this many passes (LoopMap's test-time cap)
 DVOX = 512                                                                               # voxels per 16 mm token (8 x 8 x 8 at 2 mm)
 
 def waves(lam, n):
@@ -32,7 +33,7 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
@@ -48,7 +49,12 @@ class BodyFlow(nn.Module):
         (b['idep'], b['sdep'], b['kdep']; the source token unturned), wavelengths from lamz (two token steps to the
         deepest point). The head's channel pairs are shared out evenly over x, y, z and depth.
         sketch: plan v9 4c (body_sketch.py). Sketch tokens (b['isk']) and sketch shell tokens (b['sisk']) are two more
-        kinds, each with its own embedding; sketch tokens have their own input layer and output head (C numbers)."""
+        kinds, each with its own embedding; sketch tokens have their own input layer and output head (C numbers).
+        loop: plan v9 A12 (LoopMap, Pan et al. 2026). The same layers run again: pass k >= 2 starts from X + W_Z Z(k-1),
+        X the input tokens (re-injected every pass), Z the last pass's output, W_Z zero at the start (so one pass is the
+        model as it was). b['K'] (B,) gives each window's pass count (absent: 1); 0 = until the change of Z between
+        passes stops shrinking, at most LOOP_MAX passes (s.passes keeps the counts used). In training all passes but
+        the last run without gradients."""
         super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
@@ -65,7 +71,8 @@ class BodyFlow(nn.Module):
         s.kin = nn.Linear(12, d); s.src = nn.Embedding(nsrc, d); s.age = nn.Linear(2, d); s.sex = nn.Embedding(3, d)
         s.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, d // 64, 4 * d, dropout=0.0, batch_first=True, norm_first=True, activation='gelu'), layers)
         s.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out[1].weight); nn.init.zeros_(s.out[1].bias)
-        s.lf = lf; s.detail = None; s.sketch = sketch
+        s.lf = lf; s.detail = None; s.sketch = sketch; s.loop = loop; s.passes = []
+        if loop: s.wz = nn.Linear(d, d, bias=False); nn.init.zeros_(s.wz.weight)
         if sketch:
             s.kind2 = nn.Embedding(2, d); s.zin2 = nn.Linear(C, d)                                             # 0 sketch, 1 sketch shell
             s.out2 = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out2[1].weight); nn.init.zeros_(s.out2[1].bias)
@@ -97,14 +104,14 @@ class BodyFlow(nn.Module):
             rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1)
             if s.daxis: rp = torch.cat([rp, torch.cat([b['idep'], b['sdep'], b['kdep'], torch.zeros_like(b['idep'][:, :1])], 1)[..., None]], -1)
             a = rp[..., s.rax] * s.rw; ang = (a.cos()[:, None], a.sin()[:, None])
-        o = s.run(h, pad, ang)
+        o = s.run(h, pad, ang, b.get('K') if s.loop else None)
         if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
         if s.lf: s.detail = s.vout(o[:, :hi.shape[1]])
         oi = o[:, :hi.shape[1]]; o = s.out(oi)
         if s.sketch: o = torch.where(b['isk'][..., None], s.out2(oi).to(o.dtype), o)
         if s.xpred: o = (o.float() - b['zt']) / (1 - b['t']).clamp(min=TMIN)[..., None]              # clean-code output -> velocity (t = 1 is clean)
         return o
-    def run(s, h, pad, ang=None):
+    def run(s, h, pad, ang=None, K=None):
         """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu). No attention
         mask is ever passed: each window of the batch runs alone with its padding tokens dropped, so
         scaled_dot_product_attention takes its mask-free fast kernels (the built-in layer, and newer torch's
@@ -128,11 +135,22 @@ class BodyFlow(nn.Module):
                 x = checkpoint(layer, *a, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(*a)
                 if n == s.align_at: mids.append(x)
             return x
-        if not pad.any():
-            o = stack(h, *(ang or ())); s.mid = mids[0] if mids else None; return o
+        def looped(x0, k, *a):                                                       # A12: k passes, all but the last without gradients
+            if k == 1: return stack(x0, *a)
+            with torch.no_grad():
+                z = stack(x0, *a); prev = None; n = 1
+                while (k == 0 and n < LOOP_MAX - 1) or n < k - 1:
+                    z2 = stack(x0 + s.wz(z), *a); ch = (z2.float() - z.float()).norm() / z.float().norm().clamp(min=1e-6); z = z2; n += 1
+                    if k == 0 and prev is not None and ch >= prev: break                     # the change stopped shrinking
+                    prev = ch
+            if k == 0: s.passes.append(n + 1)
+            return stack(x0 + s.wz(z), *a)
+        Ks = [1] * h.shape[0] if K is None else [int(q) for q in K.tolist()]
+        if not pad.any() and len(set(Ks)) == 1:
+            o = looped(h, Ks[0], *(ang or ())); s.mid = mids[0] if mids else None; return o
         out = torch.zeros_like(h); mid = torch.zeros_like(h) if s.align_at else None
         for i in range(h.shape[0]):
-            keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = stack(h[i, keep][None], *((a_[i:i + 1, :, keep] for a_ in ang) if ang else ()))[0].to(out.dtype)
+            keep = (~pad[i]).nonzero()[:, 0]; out[i, keep] = looped(h[i, keep][None], Ks[i], *((a_[i:i + 1, :, keep] for a_ in ang) if ang else ()))[0].to(out.dtype)
             if mid is not None: mid[i, keep] = mids[-1][0].to(mid.dtype)
         s.mid = mid; return out
 

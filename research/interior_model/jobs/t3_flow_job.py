@@ -66,6 +66,11 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         the fine tokens only). The final evaluation assembles whole validation scans: the sketch alone expanded to fine
         codes (true and generated), sketch then fill at the levels SKETCH_S (default 1,0.9,0.75,0.5; true sketch at 1),
         and independent windows
+  l = looped sketch pass (plan v9 A12, LoopMap; with e): the sketch windows run the same layers k times, each pass
+        from the input tokens plus a learned zero-started map of the last pass's output; k drawn evenly from 1 to
+        LOOP_TRAIN (4) per sketch window, all passes but the last without gradients. Plain and fill windows keep one
+        pass. The whole-scan test then generates the sketch at each pass count in LOOP_K (1,2,4,8,16,auto; auto = until
+        the change between passes stops shrinking, at most body_flow.LOOP_MAX), alone and then filled at level LOOP_S (1)
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -80,7 +85,7 @@ Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; re
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt, or one path for every arm: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -131,7 +136,7 @@ def arm_main(arm, sp, out):
     AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
     LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
     assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
-    DY, DQ = 'y' in flags, 'q' in flags; SKE = 'e' in flags
+    DY, DQ = 'y' in flags, 'q' in flags; SKE = 'e' in flags; LOOP = 'l' in flags; assert SKE or not LOOP, 'l loops the sketch pass: needs e'
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
@@ -214,7 +219,7 @@ def arm_main(arm, sp, out):
         import body_sketch as bk
         SKR = bk.Sketcher(SKB, SKC, SC, np.random.default_rng(7)); SKD = [SKR.tokens(sc_) for sc_ in SC]; SKV = {c: SKR.tokens(VS[c]) for c in VS}
         log(arm, 'sketch: %d mm blocks, content %s%s; sketch tokens per scan median %d, max %d' % (16 * SKB, SKC, ' (64 components keep %.3f of the variance)' % SKR.kept if SKC == 'pca' else '', int(np.median([len(k['cen']) for k in SKD])), max(len(k['cen']) for k in SKD)))
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -268,7 +273,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, loop=LOOP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -416,15 +421,17 @@ def arm_main(arm, sp, out):
                     z[hid] += v[hid] / ST
             return z
         if mode.startswith('sk'):                                                      # plan v9 4c: sketch alone, or sketch then fill at level s
-            sk = SKV[sc.case]; u = bk.Union(sc, sk)
-            if sc.case not in GSK:                                                       # one generated sketch per scan, shared by every level
-                gr = np.random.default_rng(11); ii, ss, cc = bk.sketch_window(u, 10 ** 9, gr); z = gr.standard_normal((len(ii), 64)).astype(np.float32)
+            sk = SKV[sc.case]; u = bk.Union(sc, sk); KL = mode.split('~K')[1].split('@')[0] if '~K' in mode else '1'   # A12: passes of the sketch pass
+            if (sc.case, KL) not in GSK:                                                 # one generated sketch per scan and pass count, shared by every level
+                gr = np.random.default_rng(11); ii, ss, cc = bk.sketch_window(u, 10 ** 9, gr); z = gr.standard_normal((len(ii), 64)).astype(np.float32); fl.passes = []
                 with torch.no_grad():
                     for k in range(ST):
                         b = batch([(u, ii, ss, cc, z, np.full(len(ii), k / ST, np.float32))], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        if LOOP: b['K'] = torch.tensor([0 if KL == 'auto' else int(KL)], device=dev)
                         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): z = z + fl(b).float()[0].cpu().numpy() / ST
-                GSK[sc.case] = z
-            zs = sk['z1'] if 'true' in mode else GSK[sc.case]
+                GSK[(sc.case, KL)] = z
+                if KL == 'auto': PASSES[sc.case] = float(np.mean(fl.passes))
+            zs = sk['z1'] if 'true' in mode else GSK[(sc.case, KL)]
             if mode.startswith('sketch_only'): return SKR.expand(zs, sk), np.zeros(N, np.int64), 1
             lev = float(mode.split('@')[1]); zn = (1 - lev) * np.random.default_rng(12).standard_normal(zs.shape).astype(np.float32) + lev * zs
             wins, own = bs.cover(sc, W, srng, A, 0)
@@ -462,7 +469,7 @@ def arm_main(arm, sp, out):
         for q, (ii, ss, cc, _, nw) in enumerate(wins):
             hid = ~done[ii]; z = gen(ii, ss, cc, hid); k = hid & (own[ii] == q); k[nw:] = False; Z[ii[k]] = z[k]
         return Z, own, len(wins)
-    GSK = {}
+    GSK = {}; PASSES = {}
     def whole_eval(scans, modes):
         fl.eval(); out = {}; kept = {}; wr = np.random.default_rng(4)
         for c in scans:
@@ -479,11 +486,12 @@ def arm_main(arm, sp, out):
                 sm = up(bs.seams(sc, own)); kn = tg != NONE; okv = np.zeros(tg.shape, bool); okv[kn] = U[tg[kn], pg[kn]]
                 R_[mode] = dict(windows=nwin, dice=float(np.mean([sg['dice'][k] for k in both])), set_acc=sg['set_acc'], pieces=npieces(pg, win), seam_share=float(sm[kn].mean()),
                                 acc_seam=float(okv[kn & sm].mean()) if (kn & sm).any() else None, acc_inner=float(okv[kn & ~sm].mean()) if (kn & ~sm).any() else None)
+                if '~Kauto' in mode and c in PASSES: R_[mode]['passes'] = PASSES[c]
                 kept['%s|%s' % (c, mode)] = Z.astype(np.float16)
             out[c] = R_; log(arm, 'whole', c, {k: (round(v['dice'], 3), v['pieces']) if isinstance(v, dict) else v for k, v in R_.items()})
         fl.train(); mean_ = lambda f: float(np.mean([f(v) for v in out.values()]))
         summ_ = dict(n=len(out), dice_ae=mean_(lambda v: v['dice_ae']), pieces_ae=mean_(lambda v: v['pieces_ae']), pieces_truth=mean_(lambda v: v['pieces_truth']))
-        for mode in modes: summ_[mode] = {k: float(np.mean([v[mode][k] for v in out.values() if v[mode][k] is not None])) for k in ('windows', 'dice', 'set_acc', 'pieces', 'seam_share', 'acc_seam', 'acc_inner')}
+        for mode in modes: summ_[mode] = {k: float(np.mean([v[mode][k] for v in out.values() if v[mode].get(k) is not None])) for k in ('windows', 'dice', 'set_acc', 'pieces', 'seam_share', 'acc_seam', 'acc_inner', 'passes') if any(v[mode].get(k) is not None for v in out.values())}
         return out, summ_, kept
     class no_hint:
         """a covered copy seen without the hint (a character with no loose-part mask)"""
@@ -494,7 +502,7 @@ def arm_main(arm, sp, out):
     for step in range(s0, S + 1):
         if 'w' in flags: pick = rng.choice(len(SC), B, p=last / last.sum())
         else: pick = rng.integers(len(SC), size=B)
-        items = []; FILLN = []
+        items = []; FILLN = []; KS = []
         for j in pick:
             if HS and rng.random() < HS:
                 j, h = HEAD[rng.integers(len(HEAD))]; sc = SC[j]; ii, ss, cc = window(sc, W, rng, centre=int(h[rng.integers(len(h))]))
@@ -510,8 +518,8 @@ def arm_main(arm, sp, out):
                     u = bk.Union(sc, SKD[j])
                     if kind == 1: ii, ss, cc = bk.sketch_window(u, W, rng); t = np.full(len(ii), draw(rng, 1)[0], np.float32); nf = 0
                     else: ii, ss, cc, nf = bk.fill_window(u, W, rng); t = np.r_[np.full(nf, draw(rng, 1)[0]), np.full(len(ii) - nf, rng.random())].astype(np.float32)
-                    items.append((u, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t)); FILLN.append(nf); continue
-                FILLN.append(0)
+                    items.append((u, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t)); FILLN.append(nf); KS.append(int(rng.integers(1, E('LOOP_TRAIN', 4) + 1)) if LOOP and kind == 1 else 1); continue
+                FILLN.append(0); KS.append(1)
             if SP:
                 kind = int(rng.integers(3)); clean = None                              # plain, anchor pass, fill
                 if kind: A_ = bs.anchors(sc, bs.draw_frac(rng), rng.integers(len(sc.idx)), W // 2)
@@ -530,6 +538,7 @@ def arm_main(arm, sp, out):
         if DP:
             for q, it in enumerate(items): it[5][:] = (1.0 - BETA * rng.random(len(it[1]))).astype(np.float32)
         b = batch(items, dev); m = b['mask_i'].clone()
+        if LOOP: b['K'] = torch.tensor(KS, device=dev)
         if LF:
             N_ = b['zt'].shape[1]; X1 = np.zeros((len(items), N_, 512 * DBITS), np.float32); TV = np.zeros((len(items), N_), np.float32)
             for q, (sc, ii, *_r) in enumerate(items):
@@ -594,6 +603,7 @@ def arm_main(arm, sp, out):
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
     if SP or SKE or E('WHOLE', 0):
         SKM = ['sketch_only_true', 'sketch_only', 'sk_true@1'] + ['sk_gen@%g' % float(q) for q in os.environ.get('SKETCH_S', '1,0.9,0.75,0.5').split(',')] + ['indep']
+        if LOOP: SKM = ['sketch_only_true', 'sk_true@1'] + [m_ % k_ for k_ in os.environ.get('LOOP_K', '1,2,4,8,16,auto').split(',') for m_ in ('sketch_only~K%s', 'sk_gen~K%s@' + os.environ.get('LOOP_S', '1'))] + ['indep']
         wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], (os.environ['WHOLE_MODES'].split(',') if os.environ.get('WHOLE_MODES') else ['spread', 'spread_true', 'spread_near', 'chain', 'indep', 'onion', 'onion_plain'] if SP else SKM if SKE else ['chain', 'indep', 'onion_plain'])); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
         np.savez_compressed(os.path.join(out, 'whole.npz'), **wk); log(arm, 'whole scans', json.dumps(ws))
     R = dict(arm=arm, params=npar, d=d, layers=layers, flags=flags, train_scans=len(SC), steps=S, B=B, W=W, lr=LR, s_per_step=(time.time() - tt) / max(S - s0 + 1, 1), peak_gb=peak(),
@@ -649,7 +659,7 @@ if __name__ == '__main__':
             f = '%s/%s/flow.pt' % (OUT, a.replace(':', '_'))
             if a not in done and f in fl_: hf_hub_download(repo, f, repo_type='dataset', local_dir='.'); log('checkpoint found for', a)
             elif a not in done and os.environ.get('INIT_FROM'):
-                import shutil; src = os.environ['INIT_FROM'] % a.replace(':', '_'); p = hf_hub_download(repo, src, repo_type='dataset')
+                import shutil; src = os.environ['INIT_FROM'] % a.replace(':', '_') if '%s' in os.environ['INIT_FROM'] else os.environ['INIT_FROM']; p = hf_hub_download(repo, src, repo_type='dataset')
                 os.makedirs(os.path.dirname(f), exist_ok=True); shutil.copy(p, f); log('starting', a, 'from', src)
         if done: log('already done (skipped):', sorted(done))
     stop = threading.Event()

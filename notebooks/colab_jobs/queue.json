@@ -408,6 +408,36 @@
     "VAL_CROPS": "64",
     "SCORE": "0"
    }
+  },
+  {
+   "id": "v9_loop",
+   "note": "plan v9 A12 looped sketch pass (user go 2026-12-11): rhye + l (+ n: fresh optimiser), fine-tuned from v9_arms/30m_rhye for 6k steps; sketch windows run 1-4 passes; whole-scan test at K = 1,2,4,8,16,auto; scored with the noise-tuned decoder (A8b)",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "ARMS": "30m:rhyeln",
+    "INIT_FROM": "v9_arms/30m_rhye/flow.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "36000",
+    "PAR": "auto",
+    "GB_EACH": "20",
+    "OUT": "v9_arms",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "SKETCH_B": "3",
+    "SKETCH_CONTENT": "pca",
+    "NWHOLE": "16",
+    "LOOP_TRAIN": "4",
+    "LOOP_K": "1,2,4,8,16,auto",
+    "LOOP_S": "1"
+   }
   }
  ]
 }
