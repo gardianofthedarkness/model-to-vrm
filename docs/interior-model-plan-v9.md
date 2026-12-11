@@ -490,6 +490,34 @@ the true sketch already falls well short of true anchors (0.659), the sketch is 
 step 0 is revisited. If the true sketch is good but the generated one is not, the next step is own-output training
 of the fill (A9).
 
+**Step 2 result (2026-12-11, Colab L4, `v9_arms/30m_rhye`, 30M, 30k steps, code 6b9a8ea).** 16 held-out whole
+scans, assembled each way, decoded with the frozen autoencoder (ceiling 0.982); mean per-structure Dice at 2 mm,
+spread = scan-to-scan standard deviation.
+
+| whole scan assembled from | Dice | spread | pieces |
+|---|---|---|---|
+| true sketch alone (block codes from PCA) | 0.700 | 0.058 | 5,893 |
+| generated sketch alone | 0.450 | 0.066 | 7,834 |
+| true sketch, then fill | **0.787** | 0.034 | 2,682 |
+| generated sketch, then fill (sketch kept as is) | 0.599 | 0.087 | 2,582 |
+| generated sketch re-noised to 0.5, then fill | 0.605 | 0.084 | 2,668 |
+| independent windows, same model | 0.628 | 0.070 | 2,767 |
+
+Paired over the 16 scans: generated sketch then fill minus independent windows -0.029 (standard error 0.011, better
+in 3 of 16); true minus generated sketch, both then filled, +0.187 (s.e. 0.021, better in 16 of 16); true minus
+generated sketch alone +0.250 (16 of 16). Plain windows of this run: Dice 0.569, pieces 1,818 (rhy at 14k steps:
+0.542, 2,119; the step counts differ, so this is not a clean comparison).
+
+- **Gate: not adopted as is.** Sketch-then-fill with the generated sketch loses to independent windows, and the drop
+  from true to generated sketch (0.187) is larger than `rhs`'s 0.12.
+- **The idea works; the generated sketch is the weak link.** With the true sketch, fill reaches 0.787, far above true
+  anchors (0.659) and independent windows (0.628), so a 48 mm sketch does carry the layout and the fill does use it.
+  The generated sketch alone (0.450) is far from the true one (0.700): the model cannot yet draw the coarse body.
+  Re-noising the generated sketch before filling barely helps (0.605), so the fill cannot repair a wrong sketch.
+- **Consequence.** A12's trigger is met (drop of 0.187 against a scan-to-scan spread of about 0.06-0.09). A12 (loop the
+  sketch pass) targets exactly this. A9 (own-output training of the fill) is the gate's other named route, but the
+  numbers point at the sketch, not the fill. Visual check: `E:/interior_data/sketch_vis` (private), three scans.
+
 ## 4d. A12. Looped sketch pass: build plan (2026-12-11, written at the user's request; waits for the 4c result)
 
 **Source.** LoopMap (Pan et al., Meta / CMU, arXiv 2612.10865, 2026-12-07). Read verbatim: method (sec. 3), main
