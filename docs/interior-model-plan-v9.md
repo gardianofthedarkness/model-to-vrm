@@ -673,6 +673,33 @@ on its patch's tangents (taking it from the nearest skin voxel snaps it to the 2
 - So for the trunk, arms and thighs the layout loses. Hands and feet (VSD) are the second half and the test the idea
   was made for.
 
+**Step 0, second half: VSD post-mortem lower-limb scans with hands and feet (2026-12-11; labels `vsd_ts_job.py`,
+Colab T4, 47 min, in the private VSD repo `ts_tasks_v1/`; results `E:/interior_data/shell_step0/vsd_voxel.json`).**
+TotalSegmentator `total`, `appendicular_bones`, `tissue_types` and `body` on 6 scans; hands are in 5, feet in 5.
+Bases fitted on 2 scans (031, 006), scored on 4 (004, 029, 018, 007). Labels are TotalSegmentator's own (no
+reference), so they judge the layouts against each other, not the labels.
+
+| mean of 4 scans, PCA-64 Dice | cubes | shell everywhere | band 16 mm | band 32 mm | band 48 mm |
+|---|---|---|---|---|---|
+| all structures | **0.903** | 0.734 | 0.891 | 0.878 | 0.852 |
+| hand bones (carpals, metacarpals, phalanges) | **0.854** | 0.784 | 0.779 | 0.777 | 0.781 |
+| foot bones (tarsals, metatarsals, phalanges) | **0.879** | 0.838 | 0.849 | 0.840 | 0.839 |
+| tibia, fibula | **0.946** | 0.869 | 0.930 | 0.900 | 0.873 |
+| subcutaneous fat / skeletal muscle | **0.967 / 0.958** | 0.931 / 0.900 | 0.956 / 0.949 | 0.948 / 0.937 | 0.942 / 0.923 |
+| agreement 0-8 mm below the skin | **0.930** | 0.897 | 0.899 | 0.898 | 0.898 |
+
+- Cubes win on hands in all 4 scans (0.84-0.87 against 0.77-0.79), and on feet, shin bones, fat and muscle. The
+  hands and feet were the case the idea was made for, and the gap there is the largest (0.07 on hand bones).
+- Picture: `E:/interior_data/shell_step0/hand_004.png` (private).
+- **Gate: failed; 4e stops at step 0. No autoencoder or generator run.** Why, as far as this check shows: resampling
+  into a curved layout loses detail before any code is fitted (round trip 0.98-0.99 even in the band), and shell blocks
+  compress worse (64 components keep 0.76-0.78 of the variance against 0.90-0.91 for cubes). Patches about 18-20 mm
+  across are wider than a finger, so a patch wraps around it and its flat tangent frame mixes depth with position.
+- Limits of the check: PCA stands in for a learned autoencoder, and the patches are a simple design (one spacing,
+  flat frames). A finer, adaptive patch on fingers might do better, but it would need more tokens, and the equal-count
+  comparison is the point. The useful part of the idea (structure-following tokens) is carried on in 4f, where the
+  voxels stay in cubes.
+
 ## 4f. Learned token grouping inside the generator (2026-12-11, user's find, for review; not built)
 
 **Source.** HiT, "Hierarchical Diffusion Transformer for End-to-End Image Generation" (Wu et al., arXiv 2611.22962,
