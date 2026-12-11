@@ -387,6 +387,35 @@ run-to-run spread.
 - **Decision:** `rhy` positions (grid x, y, z + skin depth) become the default; the whole-body sketch (4c) is built on
   them, its sketch tokens taking the same depth axis.
 
+**Follow-up: other rotary schemes, free check (2026-12-11, local; `rotcheck.py`, results `v9_rotcheck/`).** A
+positions-only stand-in for one rotary head: per token pair closer than 21 cm, the cos/sin of each axis's difference at
+32 frequency pairs split over the scheme's axes (as the model splits channels; wavelengths from twice the neighbour
+step to the axis range). A logistic readout learns "same tissue" on 4 scans and is scored on the other 4, then swapped.
+8 scans, 60,000 pairs each.
+
+| scheme | 16 mm cubes | limbs | trunk | body-shaped cells |
+|---|---|---|---|---|
+| grid (`rh`) | 0.560 | 0.532 | 0.560 | 0.546 |
+| grid + depth (`rhy`) | 0.691 | 0.763 | 0.692 | 0.583 |
+| grid + log depth | 0.665 | 0.755 | 0.665 | |
+| grid + harmonic depth | 0.638 | 0.692 | 0.625 | 0.561 |
+| skin point + depth (`rhyq`) | 0.700 | 0.768 | 0.700 | 0.559 |
+| centre-line point + distance to it | 0.557 | 0.551 | 0.548 | |
+| centre-line point + both depths | 0.696 | 0.758 | 0.691 | |
+| grid + both depths | 0.685 | 0.746 | 0.688 | |
+| depth only | 0.698 | 0.794 | 0.695 | |
+
+- Every scheme with skin depth lands at 0.69-0.70; without it, 0.56. Skin depth is the whole positional gain; the
+  frame for x, y, z (grid, skin point, centre line) adds nothing measurable on top, and distance to the centre line
+  adds nothing either.
+- Plain depth in mm beats log depth and harmonic depth: the current depth axis is already the best of those tried.
+- Body-shaped cells score lower than cubes under every scheme (0.55-0.58), on top of their worse round trip: dropped
+  for the trunk; limbs-only stays parked.
+- This stand-in cannot see what `rhyq`'s training showed (more stray pieces with skin-point frames), so it ranks
+  schemes by information, not by how well a model trains on them. No scheme beats `rhy` by enough to justify another
+  arm: **no step 2 run.** Further position gains would have to come from the content side (shell, anchors), not from
+  the rotary frame.
+
 ## 4c. Whole-body first sketch: build plan (2026-12-10, for review)
 
 **Why.** Stage 2 showed true anchors are worth 0.10 Dice on whole scans, but our anchor pass (scattered 16 mm blocks)
