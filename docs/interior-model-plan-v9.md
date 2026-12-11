@@ -653,6 +653,76 @@ against `rhy` on cubes, scored on the same held-out windows after decoding back 
 | 1: autoencoder smoke, two arms | Colab L4 | about 2 h | about 5 compute units |
 | 2: generator arm | Colab L4 | about 3 h | about 7 compute units (asked first, with the step 1 result) |
 
+**Step 0, first half: 6 TotalSegmentator held-out scans (2026-12-11, local; `shell_step0.py`, results
+`E:/interior_data/shell_step0/ts_voxel.json`).** Two scans each rich in arms, thighs and trunk; PCA bases fitted on 6
+training scans per layout; token counts matched to within 1-3%. Tangent position = the voxel's own position projected
+on its patch's tangents (taking it from the nearest skin voxel snaps it to the 2 mm grid and cost a further 0.04-0.06).
+
+| mean of 6 scans | cubes | shell everywhere | band 16 mm | band 32 mm | band 48 mm |
+|---|---|---|---|---|---|
+| round trip alone (ceiling) | 1.000 | 0.920 | 0.997 | 0.987 | 0.975 |
+| PCA-64 Dice | **0.972** | 0.861 | 0.967 | 0.954 | 0.936 |
+| PCA-64 agreement 0-8 mm below the skin | **0.989** | 0.980 | 0.982 | 0.981 | 0.981 |
+| 8-16 mm | **0.982** | 0.945 | 0.952 | 0.951 | 0.949 |
+| fat layer Dice | **0.977** | 0.939 | 0.970 | 0.960 | 0.951 |
+| arm muscle / thigh muscle Dice | **0.990 / 0.981** | 0.931 / 0.902 | 0.977 / 0.974 | 0.957 / 0.961 | 0.942 / 0.942 |
+
+- Cubes win at every depth and on every tissue, including the fat layer and the limb muscles. The best shell version
+  (band 16 mm) is behind on all 6 scans (by 0.003 to 0.010). Shell blocks are also harder to compress: 64 components
+  keep 0.78 of the variance against 0.91 for cubes.
+- So for the trunk, arms and thighs the layout loses. Hands and feet (VSD) are the second half and the test the idea
+  was made for.
+
+## 4f. Learned token grouping inside the generator (2026-12-11, user's find, for review; not built)
+
+**Source.** HiT, "Hierarchical Diffusion Transformer for End-to-End Image Generation" (Wu et al., arXiv 2611.22962,
+2026-11-17, CC BY 4.0). Read only from an agent's summary so far; read the method in full before any build.
+- Pixel-space image generation without an autoencoder. Every 16-pixel patch is a token at the input. Inside the
+  network the model scores which neighbouring tokens belong together (learned affinity) and hard-groups them, pooling
+  each group into one token: 256 → 128 → 64 tokens in two stages. The middle blocks (3/3/6/3/3 layout) run on the
+  groups, then the groups are split back onto their patches. A ratio loss (from H-Net) holds the group count near a
+  target, so the count varies with image and noise level.
+- Reported: ImageNet 256 FID 1.48 against 1.86 for JiT-H/16, the same model without grouping; comparable quality at
+  about 40% of the training compute. Learned grouping 6.61 FID against 7.11 for fixed grouping (from the summary, not
+  checked in the table).
+
+**Shared motivation (checked against ours).**
+- The layout of tokens should follow structure, not a fixed grid. That is the idea behind the shell layout (4e), but
+  4e's first half shows that re-cutting the voxels into structure-shaped tokens costs detail. HiT keeps the fine
+  tokens as they are and moves the structure into the network. That keeps our cube autoencoder (Dice 0.98) untouched.
+- Our weak link is the whole-body sketch (4c, 4d): it uses fixed 48 mm blocks, and the model cannot draw it (0.46
+  against 0.71 for the true sketch). HiT's own test found learned groups better than fixed ones, which is exactly
+  our fixed-block case.
+- We measured what a grouping should follow: two tokens at the same depth below the skin hold the same tissue far
+  more often than two tokens that are merely close (AUC 0.66-0.74 against 0.55-0.60). A learned affinity can use
+  depth, shell and content; a fixed 48 mm block cannot.
+
+**Where it differs from ours (to settle before building).**
+- 2D images, a fixed 256 patches per image. Our windows hold up to 4,000 tokens of varying shape in 3D, with padding.
+  Group counts that vary per window must fit our padded batches.
+- No thin or folded structures were tested. A group must not merge across a thin wall (a fascia sheet, a bowel wall)
+  just because both sides look alike. The affinity sees the noisy codes, so grouping is weakest exactly where the
+  layout is still undecided (high noise).
+- Our generator works on codes, not pixels; their gain partly comes from replacing an autoencoder, which we keep.
+
+**Build (outline only).** On `rhy` (or `rhye` without its fixed sketch): two grouping stages inside the 10 layers
+(neighbours within one rotary step; affinity from the token states plus the depth difference), soft pooling, ungroup
+back to 16 mm tokens; ratio loss with targets of 1/2 and 1/4. Group tokens take the mean position of their members
+for rotary.
+
+**Check before any run (free, local).** Using true codes: group tokens by a fixed stand-in affinity (code
+similarity plus depth difference) at ratios 1/4 and 1/8, replace each group by its mean code, decode, and score
+against the same ratio done by fixed cubes (2x2x2, 3x3x3 blocks), as 4c step 0 did. If structure-following groups do
+not hold clearly more than fixed blocks at equal count, the learned version has little to find.
+
+**Gate.** Against `rhy` at equal steps: whole-scan Dice with independent windows, pieces, and the 4c whole-scan test
+if the groups stand in for the sketch.
+
+| step | card | time | cost |
+|---|---|---|---|
+| read the method in full; free grouping check | local | about 2 h | none |
+| one arm against `rhy`, 14k steps | Colab L4 | about 3 h | about 7 compute units (asked first) |
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
