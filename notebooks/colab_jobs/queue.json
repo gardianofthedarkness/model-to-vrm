@@ -586,6 +586,35 @@
     "GPUS": "A100,H100,RTX PRO 6000",
     "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"
    }
+  },
+  {
+   "id": "v9_long",
+   "note": "plan v9 stage 4 long run (user go 2026-12-12, on an 80 GB card only): 300m:rhye, 60k steps from scratch, no recompute; eval every 10k on 18 windows, final on all held-out windows + 16 whole scans; resumes from flow.pt",
+   "job": "t3_flow_job.py",
+   "min_gb": 70,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "ARMS": "300m:rhye",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "60000",
+    "PAR": "auto",
+    "GB_EACH": "40",
+    "OUT": "v9_long",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "10000",
+    "SKETCH_B": "3",
+    "SKETCH_CONTENT": "pca",
+    "NWHOLE": "16",
+    "GPUS": "H100,80GB",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    "NVW": "18"
+   }
   }
  ]
 }
