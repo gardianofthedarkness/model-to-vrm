@@ -871,6 +871,12 @@ checkpoint re-scored in the same job, since its table above used the old decoder
   against 4.5; parameters 32.9M against 32.3M (+2%).
 - The training job end to end at tiny size (threshold set-up, ratio loss, checkpoint, sampling, whole-scan test with
   independent windows) runs without error.
+- **First Colab start stopped after 10 minutes (2026-12-11).** On the full data, stage 2 could keep no fewer than
+  0.64 of its units even with no threshold. Cause: the router ran in bf16, whose rounding makes many exactly equal
+  affinities, and tied units kept picking the same lowest-numbered neighbour, so the matching stalled. Fix (d0fa985):
+  router in float32, a tiny fixed jitter per pair to break exact ties, up to 64 matching passes. Measured at 30m
+  size, W 4,000, bf16, no threshold: the floor fell from 0.32 / 0.60 to 0.17 / 0.16 kept per stage. No checkpoint
+  of the stopped start was saved; the run restarted from scratch.
 - Queue: `v9_group` (train `30m:rhyv`, 14k steps, noise-tuned decoder, whole-scan test on 16 scans) and
   `v9_group_ref` (`rhy`'s checkpoint, evaluation only, same decoder and test). Not started.
 
