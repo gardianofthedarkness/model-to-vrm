@@ -555,7 +555,7 @@
     "SKETCH_CONTENT": "pca",
     "NWHOLE": "2",
     "NFINAL": "8",
-    "GPUS": "A100,H100"
+    "GPUS": "A100,H100,RTX PRO 6000"
    }
   }
  ]
