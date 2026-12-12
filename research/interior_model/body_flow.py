@@ -21,7 +21,7 @@ DBITS = 6                                                                       
 LOOP_MAX = 32                                                                            # A12 stopping rule: at most this many passes (LoopMap's test-time cap)
 DVOX = 512                                                                               # voxels per 16 mm token (8 x 8 x 8 at 2 mm)
 GROUP_ROUNDS = 3                                                                         # plan v9 4f: matching rounds per grouping stage (a stage merges at most 2^3 x)
-GROUP_HANDSHAKES = 8                                                                     # matching passes per round (each pass pairs free units that pick each other)
+GROUP_HANDSHAKES = 64                                                                    # at most this many matching passes per round (each pairs free units that pick each other; stops when none do)
 GROUP_TS = 0.1                                                                          # HiT eq. 11: temperature of the soft count
 GROUP_TR = 0.05                                                                          # HiT eq. 9: temperature of the soft token-to-group weights
 
@@ -149,8 +149,9 @@ class BodyFlow(nn.Module):
         import torch.nn.functional as F
         n = h.shape[0]; dev = h.device; tau = s.tau[j].float()
         dz = r[:, 3:4].float() * s.rw[s.rax == 3][None]
-        f = torch.cat([s.gn[j](h).float(), dz.sin(), dz.cos()], -1)
-        q = F.normalize(s.gq[j](f).float(), dim=-1); k = F.normalize(s.gk[j](f).float(), dim=-1)
+        with torch.autocast(h.device.type, enabled=False):                          # router in float32: bf16 rounding makes many exact ties, which stall the matching
+            f = torch.cat([s.gn[j](h.float()), dz.sin(), dz.cos()], -1)
+            q = F.normalize(s.gq[j](f), dim=-1); k = F.normalize(s.gk[j](f), dim=-1)
         lab = torch.arange(n, device=dev); soft = q.new_zeros(())
         def means(lab, G):
             c = torch.zeros(G, device=dev).index_add_(0, lab, torch.ones(n, device=dev))[:, None]
@@ -160,6 +161,8 @@ class BodyFlow(nn.Module):
             G = int(lab.max()) + 1 if n else 0; ge = lab[E]; ge = ge[ge[:, 0] != ge[:, 1]]
             if not len(ge): break
             ge = torch.unique(ge, dim=0); Q, K_ = means(lab, G); a = aff(Q, K_, ge[:, 0], ge[:, 1]).detach()
+            lo_, hi_ = torch.minimum(ge[:, 0], ge[:, 1]).double(), torch.maximum(ge[:, 0], ge[:, 1]).double()
+            a = a + 1e-6 * torch.frac(torch.sin(lo_ * 12.9898 + hi_ * 78.233) * 43758.5453).float()   # same tiny jitter both ways: breaks exact ties
             u = torch.arange(G, device=dev); free = torch.ones(G, dtype=torch.bool, device=dev); pu, pv = [], []
             for _ in range(GROUP_HANDSHAKES):                                       # locally dominant matching (Preis 1999; Manne & Bisseling 2007): free pairs that pick each other
                 em = free[ge[:, 0]] & free[ge[:, 1]]
