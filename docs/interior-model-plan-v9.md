@@ -896,6 +896,67 @@ checkpoint re-scored in the same job, since its table above used the old decoder
 - Gate: Dice does not beat `rhy`; pieces within 10%. Grouping is a tie at equal parameters, so it is not adopted.
   What we take from it: structure-following tokens bring nothing measurable at 16 mm tokens and this model size.
 
+## 4g. A6. Whole-shell guidance for the sketch pass (2026-12-12, user's choice; build plan for review, not built)
+
+**Why now.** Every route tried after 4c left the same gap: the generated 48 mm sketch scores 0.45 alone and 0.60 after
+fill, against 0.70 and 0.79 for the true sketch. The sketch window already holds the whole body, so reach is not
+the missing piece. What it is given of the shell is: each 48 mm block's shell is the *average* of its up to 27
+skin tokens (`body_sketch.raw_blocks`), so the sketch pass sees a blurred person.
+
+**Free check (2026-12-12, local, `a6_depth.py`, the `rhye` run's saved whole-scan codes, 16 held-out scans, noise-tuned
+decoder; `E:/interior_data/a6_check/depth.json`).** Agreement with the truth by depth below the skin:
+
+| depth (mm) | 0-16 | 16-32 | 32-48 | 48-64 | 64-96 | 96-128 | 128+ |
+|---|---|---|---|---|---|---|---|
+| share of the body | 22% | 22% | 19% | 16% | 17% | 4% | 0.3% |
+| true sketch alone | 0.817 | 0.808 | 0.822 | 0.824 | 0.825 | 0.783 | 0.725 |
+| generated sketch alone | 0.675 | 0.563 | 0.578 | 0.598 | 0.585 | 0.499 | 0.419 |
+| true sketch, then fill | 0.872 | 0.828 | 0.842 | 0.846 | 0.850 | 0.788 | 0.688 |
+| generated sketch, then fill | 0.767 | 0.627 | 0.640 | 0.658 | 0.645 | 0.531 | 0.454 |
+| independent windows | 0.779 | 0.654 | 0.670 | 0.679 | 0.677 | 0.591 | 0.508 |
+| autoencoder on true codes | 0.987 | 0.985 | 0.985 | 0.984 | 0.983 | 0.973 | 0.949 |
+
+- The true sketch is flat with depth: a 48 mm sketch can carry the deep layout.
+- The generated sketch is already 0.14 short **right under the skin**, where the shell touches it directly. The
+  blurred shell does not pin even the outer layer.
+- Below one token it is 0.24 short and flat to 96 mm: a step, not a fade, as M4 found for the fine model. So the
+  shell's pull does not die out with distance. Either the sketch pass gets too little from the shell, or the shell
+  cannot settle more. The two changes below tell these apart.
+
+**What changes (flags on `rhye`; everything else as `rhye`).**
+1. **Full shell in the sketch window (flag `F`).** Sketch windows get every 16 mm shell token of the scan
+   (median 1,908, max 5,409) in place of the 48 mm block averages. These are the same tokens plain windows already
+   see, so no new input layer. Sketch tokens plus shell come to median about 2,100, max about 6,200; past W
+   the existing rule thins the shell at random (W 4,000 keeps all of it in most scans).
+2. **Shell dropout and guidance (flag `G`).** In 10% of sketch windows every shell token is removed (Atlas's
+   share for its cameras), with the skeleton and source token kept. At sampling, the sketch velocity is
+   v = v(shell) + w · (v(shell) − v(no shell)). The weight w is picked on held-out scans from {0, 0.5, 1, 2}; w = 0 is
+   the plain model. Fill windows stay as they are.
+   The no-shell sample is itself a measurement: if it scores close to the shell sample, the sketch pass hardly uses
+   the shell, and guidance has room. If it scores far lower, the shell is used and its information is the limit.
+
+**Run.** One arm, `30m:rhyeFG`, fine-tuned from `rhye` at 30k steps to 36k, with a fresh optimiser. This is the same
+form as the looped-sketch result (4d), whose 6k extra steps alone changed nothing at K = 1 (0.599), so that result is
+the control for extra training. Whole-scan test on the same 16 scans:
+- sketch alone and sketch then fill at w ∈ {0, 0.5, 1, 2};
+- the no-shell sketch;
+- true sketch, and independent windows;
+- agreement by depth for each (as the table above).
+
+| step | card | time | cost |
+|---|---|---|---|
+| free depth check | local | 20 min | done |
+| build + local plumbing test (tiny model; full-shell windows fit, dropout, guided sampling) | local | under 20 min | none |
+| `rhyeFG`, 6k steps + whole-scan test | Colab L4 | about 1.3 h | about 3 compute units |
+
+**Gate.** Adopted if generated sketch then fill, at the best w, beats independent windows (0.628) with the paired
+interval above 0 over the 16 scans. A stronger result also closes the near-skin gap (0-16 mm, 0.675 → toward 0.817).
+- If full shell helps but guidance adds nothing, keep `F` and drop `G`.
+- If the no-shell sketch is nearly as good as the shell sketch at w = 0 but no w helps, the sketch pass's
+  problem is not the shell, and the next route is the sketch model's own capacity or training length (stage 4).
+- If neither change moves the sketch, the shell carries less of the deep layout than we assumed, and that bounds
+  what any shell route can give.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
