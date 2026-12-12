@@ -71,6 +71,11 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         LOOP_TRAIN (4) per sketch window, all passes but the last without gradients. Plain and fill windows keep one
         pass. The whole-scan test then generates the sketch at each pass count in LOOP_K (1,2,4,8,16,auto; auto = until
         the change between passes stops shrinking, at most body_flow.LOOP_MAX), alone and then filled at level LOOP_S (1)
+  F = full shell in the sketch pass (plan v9 4g; with e): sketch windows get every 16 mm shell token of the scan instead of
+        the 48 mm block averages (thinned at random past W, as before)
+  G = shell dropout and guidance for the sketch pass (plan v9 4g; with e): GDROP (0.1) of the sketch windows have no shell;
+        the whole-scan test generates the sketch at each weight in GUIDE_W (0,0.5,1,2) as v(shell) + w (v(shell) - v(no shell)),
+        alone and then filled at level 1, and once with no shell at all (sketch_only~Wnone)
   n = a fresh optimiser and one-cycle schedule when extending another run's checkpoint (so arms with new heads and
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
@@ -141,6 +146,7 @@ def arm_main(arm, sp, out):
     LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
     assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
     DY, DQ = 'y' in flags, 'q' in flags; GRP = 'v' in flags; assert not GRP or (DY and 'r' in flags), 'v groups rhy windows: needs r and y'; SKE = 'e' in flags; LOOP = 'l' in flags; assert SKE or not LOOP, 'l loops the sketch pass: needs e'
+    SFULL, GUID = 'F' in flags, 'G' in flags; assert SKE or not (SFULL or GUID), 'F and G change the sketch pass: need e'; assert not (LOOP and GUID), 'G is not built for looped sketches'; GDROP = E('GDROP', 0.1)
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
@@ -426,16 +432,23 @@ def arm_main(arm, sp, out):
             return z
         if mode.startswith('sk'):                                                      # plan v9 4c: sketch alone, or sketch then fill at level s
             sk = SKV[sc.case]; u = bk.Union(sc, sk); KL = mode.split('~K')[1].split('@')[0] if '~K' in mode else '1'   # A12: passes of the sketch pass
-            if (sc.case, KL) not in GSK:                                                 # one generated sketch per scan and pass count, shared by every level
-                gr = np.random.default_rng(11); ii, ss, cc = bk.sketch_window(u, 10 ** 9, gr); z = gr.standard_normal((len(ii), 64)).astype(np.float32); fl.passes = []
+            GW = mode.split('~W')[1].split('@')[0] if '~W' in mode else '0'                # plan v9 4g: guidance weight, or 'none' = the sketch without any shell
+            if (sc.case, KL, GW) not in GSK:                                             # one generated sketch per scan, pass count and weight, shared by every level
+                gr = np.random.default_rng(11); ii, ss, cc = bk.sketch_window(u, 10 ** 9, gr, full=SFULL, drop=GW == 'none'); z = gr.standard_normal((len(ii), 64)).astype(np.float32); fl.passes = []
+                gw = 0.0 if GW == 'none' else float(GW); s0_ = np.zeros(0, np.int64)
                 with torch.no_grad():
                     for k in range(ST):
-                        b = batch([(u, ii, ss, cc, z, np.full(len(ii), k / ST, np.float32))], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                        tt_ = np.full(len(ii), k / ST, np.float32); b = batch([(u, ii, ss, cc, z, tt_)], dev); b['zt'] = torch.tensor(z, device=dev)[None]
                         if LOOP: b['K'] = torch.tensor([0 if KL == 'auto' else int(KL)], device=dev)
-                        with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): z = z + fl(b).float()[0].cpu().numpy() / ST
-                GSK[(sc.case, KL)] = z
+                        with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b).float()[0].cpu().numpy()
+                        if gw:                                                           # v(shell) + w (v(shell) - v(no shell))
+                            b = batch([(u, ii, s0_, cc, z, tt_)], dev); b['zt'] = torch.tensor(z, device=dev)[None]
+                            with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): vu = fl(b).float()[0].cpu().numpy()
+                            v = v + gw * (v - vu)
+                        z = z + v / ST
+                GSK[(sc.case, KL, GW)] = z
                 if KL == 'auto': PASSES[sc.case] = float(np.mean(fl.passes))
-            zs = sk['z1'] if 'true' in mode else GSK[(sc.case, KL)]
+            zs = sk['z1'] if 'true' in mode else GSK[(sc.case, KL, GW)]
             if mode.startswith('sketch_only'): return SKR.expand(zs, sk), np.zeros(N, np.int64), 1
             lev = float(mode.split('@')[1]); zn = (1 - lev) * np.random.default_rng(12).standard_normal(zs.shape).astype(np.float32) + lev * zs
             wins, own = bs.cover(sc, W, srng, A, 0)
@@ -545,7 +558,7 @@ def arm_main(arm, sp, out):
                 kind = int(rng.integers(3))                                               # plain, sketch window, fill window
                 if kind:
                     u = bk.Union(sc, SKD[j])
-                    if kind == 1: ii, ss, cc = bk.sketch_window(u, W, rng); t = np.full(len(ii), draw(rng, 1)[0], np.float32); nf = 0
+                    if kind == 1: ii, ss, cc = bk.sketch_window(u, W, rng, full=SFULL, drop=GUID and rng.random() < GDROP); t = np.full(len(ii), draw(rng, 1)[0], np.float32); nf = 0
                     else: ii, ss, cc, nf = bk.fill_window(u, W, rng); t = np.r_[np.full(nf, draw(rng, 1)[0]), np.full(len(ii) - nf, rng.random())].astype(np.float32)
                     items.append((u, ii, ss, cc, rng.standard_normal((len(ii), 64)).astype(np.float32), t)); FILLN.append(nf); KS.append(int(rng.integers(1, E('LOOP_TRAIN', 4) + 1)) if LOOP and kind == 1 else 1); continue
                 FILLN.append(0); KS.append(1)
@@ -638,6 +651,7 @@ def arm_main(arm, sp, out):
         log(arm, 'completion: hidden-part Dice %.3f, extent IoU %.3f (autoencoder %.3f / %.3f) on %d windows' % (ms['dice'] or 0, ms['extent_iou'] or 0, ms['dice_ae'] or 0, ms['extent_iou_ae'] or 0, ms['n']))
     if SP or SKE or E('WHOLE', 0):
         SKM = ['sketch_only_true', 'sketch_only', 'sk_true@1'] + ['sk_gen@%g' % float(q) for q in os.environ.get('SKETCH_S', '1,0.9,0.75,0.5').split(',')] + ['indep']
+        if GUID: SKM = ['sketch_only_true', 'sk_true@1', 'sketch_only~Wnone'] + [m_ % w_ for w_ in os.environ.get('GUIDE_W', '0,0.5,1,2').split(',') for m_ in ('sketch_only~W%s', 'sk_gen~W%s@1')] + ['indep']
         if LOOP: SKM = ['sketch_only_true', 'sk_true@1'] + [m_ % k_ for k_ in os.environ.get('LOOP_K', '1,2,4,8,16,auto').split(',') for m_ in ('sketch_only~K%s', 'sk_gen~K%s@' + os.environ.get('LOOP_S', '1'))] + ['indep']
         wo, ws, wk = whole_eval(va[:E('NWHOLE', 16)], (os.environ['WHOLE_MODES'].split(',') if os.environ.get('WHOLE_MODES') else ['spread', 'spread_true', 'spread_near', 'chain', 'indep', 'onion', 'onion_plain'] if SP else SKM if SKE else ['chain', 'indep', 'onion_plain'])); EXTRA['final_whole'] = ws; EXTRA['whole_scans'] = wo
         np.savez_compressed(os.path.join(out, 'whole.npz'), **wk); log(arm, 'whole scans', json.dumps(ws))

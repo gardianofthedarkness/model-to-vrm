@@ -71,9 +71,11 @@ class Sketcher:
         if s.content == 'mean': return z[sk['bid']].astype(np.float32)
         x = (z @ s.V + s.pm).reshape(len(z), s.b ** 3, -1); return x[sk['bid'], sk['lid']].astype(np.float32)
 
-def sketch_window(u, W, rng):
-    """all sketch tokens of the scan with the sketch shell (thinned at random past W), centred on the scan"""
-    sh = u.sk_shell
+def sketch_window(u, W, rng, full=False, drop=False):
+    """all sketch tokens of the scan with the sketch shell (thinned at random past W), centred on the scan.
+    full (plan v9 4g, flag F): every fine 16 mm shell token of the scan instead of the 48 mm block averages.
+    drop (flag G): no shell at all (shell dropout for guidance)"""
+    sh = np.zeros(0, np.int64) if drop else np.flatnonzero(u.base.shell) if full else u.sk_shell
     if u.Ns + len(sh) > W: sh = np.sort(rng.choice(sh, max(W - u.Ns, 0), replace=False))
     return u.sk_ids, sh, u.cen[u.sk_ids].mean(0)
 

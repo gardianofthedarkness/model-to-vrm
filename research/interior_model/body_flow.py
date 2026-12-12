@@ -305,7 +305,7 @@ def batch(items, dev):
     for b in range(B):                                                                   # padding positions of the segment ids
         out['seg'][b, ~out['mask_i'][b]] = 0; out['sseg'][b, ~out['mask_s'][b]] = 0
     r = {k: torch.tensor(v, device=dev) for k, v in out.items()}
-    r['edges'] = [torch.tensor(token_edges(sc.idx[ii]) if hasattr(sc, 'idx') else np.zeros((0, 2), np.int64), device=dev) for sc, ii, *_ in items]       # plan v9 4f: 6-neighbour pairs of each window's interior tokens
+    r['edges'] = [torch.tensor(token_edges(sc.idx[ii]) if hasattr(sc, 'idx') and getattr(sc, 'isk', None) is None else np.zeros((0, 2), np.int64), device=dev) for sc, ii, *_ in items]       # plan v9 4f: 6-neighbour pairs of each window's interior tokens
     return r
 
 def train_items(scans, W, B, rng, forcing=0.5):
