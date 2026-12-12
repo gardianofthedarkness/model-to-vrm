@@ -529,6 +529,34 @@
     "GDROP": "0.1",
     "GUIDE_W": "0,0.5,1,2"
    }
+  },
+  {
+   "id": "v9_long_smoke",
+   "note": "plan v9 stage 4 profiling run (user go 2026-12-12): 300m:rhye, 500 steps from scratch on an A100: s/step, peak memory, one held-out check, 2 whole scans",
+   "job": "t3_flow_job.py",
+   "min_gb": 40,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "ARMS": "300m:rhye",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "500",
+    "PAR": "auto",
+    "GB_EACH": "40",
+    "OUT": "v9_long_smoke",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "500",
+    "SKETCH_B": "3",
+    "SKETCH_CONTENT": "pca",
+    "NWHOLE": "2",
+    "NFINAL": "8",
+    "GPUS": "A100,H100"
+   }
   }
  ]
 }
