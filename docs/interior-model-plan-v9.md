@@ -880,6 +880,22 @@ checkpoint re-scored in the same job, since its table above used the old decoder
 - Queue: `v9_group` (train `30m:rhyv`, 14k steps, noise-tuned decoder, whole-scan test on 16 scans) and
   `v9_group_ref` (`rhy`'s checkpoint, evaluation only, same decoder and test). Not started.
 
+**Result (2026-12-12, Colab L4, code d0fa985; `v9_arms/30m_rhyv`, `v9_group_ref/30m_rhy`): fail, dropped.**
+- Both scored with the same noise-tuned decoder; paired over 130 held-out windows (bootstrap 95%):
+  Dice 0.5428 against 0.5441, difference −0.0013 [−0.0050, +0.0024], 64 of 130 windows better.
+  Set accuracy +0.0019 [−0.0015, +0.0052]. Separate pieces 8% more (+125 per window [+101, +148]).
+- Whole scans, independent windows, 16 scans: Dice 0.582 against 0.590, −0.008 [−0.028, +0.006], 4 of 16 better.
+- Sampled Dice curve (18 windows) tracked `rhy` within 0.01 at every checkpoint (12k: 0.574 against 0.577).
+  Held-out flow loss higher throughout (14k: 0.477 against 0.436) — the pooled core loses per-token detail that
+  the ungroup skip only partly restores.
+- Speed 0.85 s per step over the whole run, against 0.82 for `rhy` (which shared its card); the local 23% saving did
+  not show at W 4,000 on the L4. Peak 8.4 GB.
+- Group counts held the ½ target in both stages throughout. Early (step 2,000) groups grew with less noise (0.28 →
+  0.14 groups per token); by 14k this faded (0.25 / 0.28 / 0.24 at t 0.1 / 0.5 / 0.9). Groups loosely follow organ
+  borders (lung, liver) but mostly look like even 2–4-token blocks (`v9_group_final/learned_groups.png`).
+- Gate: Dice does not beat `rhy`; pieces within 10%. Grouping is a tie at equal parameters, so it is not adopted.
+  What we take from it: structure-following tokens bring nothing measurable at 16 mm tokens and this model size.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
