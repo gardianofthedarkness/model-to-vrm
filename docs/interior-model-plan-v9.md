@@ -957,6 +957,40 @@ interval above 0 over the 16 scans. A stronger result also closes the near-skin 
 - If neither change moves the sketch, the shell carries less of the deep layout than we assumed, and that bounds
   what any shell route can give.
 
+**Result (2026-12-12, Colab L4, 55 min, code c049811; `v9_arms/30m_rhyeFGn`): fail, not adopted.** 16 held-out whole
+scans, noise-tuned decoder; paired against independent windows of the same model (bootstrap 95%).
+
+| whole scan from | Dice | pieces | minus independent windows |
+|---|---|---|---|
+| true sketch, then fill | 0.798 | 2,049 | +0.173 [+0.137, +0.209], 16 of 16 |
+| true sketch alone | 0.708 | 4,652 | |
+| generated sketch alone: no shell / w 0 / 0.5 / 1 / 2 | 0.390 / 0.463 / 0.476 / **0.480** / 0.476 | 7,146 / 5,919 / 5,740 / 5,663 / 5,685 | |
+| generated sketch, then fill: w 0 / 0.5 / 1 / 2 | 0.607 / **0.612** / 0.610 / 0.610 | about 1,970 | best −0.013 [−0.022, −0.005], 5 of 16 |
+| independent windows | 0.625 | 2,039 | |
+
+Agreement by depth (`a6_check/depth_fg.json`; before = `rhye` in the table above):
+
+| depth (mm) | 0-16 | 16-32 | 32-48 | 48-64 | 64-96 |
+|---|---|---|---|---|---|
+| generated sketch, before | 0.675 | 0.563 | 0.578 | 0.598 | 0.585 |
+| no shell | 0.581 | 0.512 | 0.536 | 0.553 | 0.541 |
+| full shell, w 0 | 0.679 | 0.574 | 0.585 | 0.606 | 0.593 |
+| full shell, w 1 | 0.690 | 0.583 | 0.593 | 0.623 | 0.615 |
+| true sketch | 0.817 | 0.808 | 0.822 | 0.824 | 0.825 |
+
+- **Gate failed.** The best guided sketch then fill still loses to independent windows.
+- **The shell is used.** Without it the sketch loses 0.073 [0.054, 0.098], on all 16 scans, most of it near the skin
+  (0.10 in the outer 16 mm).
+- **Full resolution adds almost nothing over the blurred shell** (0-16 mm: 0.675 → 0.679 at w 0). So the near-skin gap
+  to the true sketch (0.14) was not the averaging. Guidance adds a little at every depth (+0.01 to +0.02), and
+  nothing more past w 0.5–1.
+- **Reading.** Of the plan's three outcomes, this is the last: neither change moves the sketch much. The shell
+  settles about 0.07 of the sketch, and the model already takes that from a blurred shell. The rest of the gap
+  to the true sketch (0.23) is the sketch pass's own drawing, not missing shell input. That points at capacity and
+  training length (stage 4) rather than at more conditioning.
+- Plain windows of this run: Dice 0.574, pieces 1,316 (`rhye` 0.569 / 1,818); that is the 6k extra steps.
+- Pictures (private): `E:/interior_data/a6_check/vis/` (s0249, s0045, s0466).
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
