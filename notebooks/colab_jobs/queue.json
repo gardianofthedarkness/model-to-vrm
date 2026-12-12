@@ -447,6 +447,59 @@
    "env": {
     "SCANS": "004_Lower_limb,031_Lower_limb,006_Lower_limb,029_Lower_limb,018_Lower_limb,007_Lower_limb"
    }
+  },
+  {
+   "id": "v9_group",
+   "note": "plan v9 4f learned token grouping (user go to build 2026-12-11; run asked separately): rhy + v, two 2x grouping stages, 2/2/2/2/2 layers, thresholds set on 32 noisy windows then HiT's ratio loss (0.01); scored with the noise-tuned decoder; whole-scan test with independent windows",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "WHOLE": "1",
+    "WHOLE_MODES": "indep",
+    "NWHOLE": "16",
+    "ARMS": "30m:rhyv",
+    "OUT": "v9_arms"
+   }
+  },
+  {
+   "id": "v9_group_ref",
+   "note": "plan v9 4f reference: rhy's 14k checkpoint, evaluation only, with the noise-tuned decoder and the same whole-scan test",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "WHOLE": "1",
+    "WHOLE_MODES": "indep",
+    "NWHOLE": "16",
+    "ARMS": "30m:rhy",
+    "OUT": "v9_group_ref",
+    "INIT_FROM": "v9_arms/30m_rhy/flow.pt"
+   }
   }
  ]
 }

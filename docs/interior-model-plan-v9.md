@@ -860,6 +860,20 @@ checkpoint re-scored in the same job, since its table above used the old decoder
 | build + local checks | local | about half a day | none |
 | `rhyv` + `rhy` re-score | Colab L4 | about 3 h | about 7 compute units (asked first) |
 
+**Built and checked locally (2026-12-11; `group_test.py`, results `E:/interior_data/group_test/`).**
+- The first matching rule (only pairs that are each other's best neighbour) was too cautious: even with no threshold
+  a stage kept 86% of its units, so the count target was out of reach. Replaced by locally dominant matching
+  (repeat the mutual-best pairing among still-free units, up to 8 passes per round): now a stage reaches any target.
+- 6-neighbour edges equal a brute-force search. Flow loss reaches both stages' routers.
+- Thresholds by bisection keep 0.500 / 0.500 of the units (target ½). In 60 training steps the counts stay near the
+  target (0.49 / 0.52); with the target moved to 0.3 they follow (0.26 / 0.26).
+- At 30m size, W 1,000, B 4 on the local card: 2.5 s per step against 3.3 for `rhy` (23% faster), 4.3 GB peak
+  against 4.5; parameters 32.9M against 32.3M (+2%).
+- The training job end to end at tiny size (threshold set-up, ratio loss, checkpoint, sampling, whole-scan test with
+  independent windows) runs without error.
+- Queue: `v9_group` (train `30m:rhyv`, 14k steps, noise-tuned decoder, whole-scan test on 16 scans) and
+  `v9_group_ref` (`rhy`'s checkpoint, evaluation only, same decoder and test). Not started.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not

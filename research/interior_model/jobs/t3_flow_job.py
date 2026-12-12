@@ -75,6 +75,10 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         their control start alike)
   k = the hint input (C3): one more shell number, the share of the cell's outer surface that is cover; zero in plain
         windows and, at random, in half the covered ones. A checkpoint without it gets a zero column (same output)
+  v = learned token grouping (plan v9 4f; HiT, Wu et al. 2026; body_flow.BodyFlow group): two grouping stages inside
+        the layers, the middle fifth runs on the groups. Merge thresholds set before training on GCAL (32) fixed
+        noisy training windows so each stage keeps GRATIO (0.5) of its units, then fixed; HiT's ratio loss (weight
+        GLAM, 0.01) holds the counts. Needs r and y
 Every arm: same training scans (all training scans minus D5 held-out), windows of W tokens, B windows per step, steps,
 seed. Every EVAL steps: held-out velocity loss on fixed validation windows (fixed noise and t), and sampled windows
 from noise on validation scans, decoded by the autoencoder and scored per structure against the truth, with the
@@ -136,7 +140,7 @@ def arm_main(arm, sp, out):
     AL, DL, BC, MK = 'a' in flags, 'd' in flags, 'b' in flags, 'm' in flags; assert not ('g' in flags and MK), 'g with m would show the hidden side'; NEWOPT = 'n' in flags or AL or DL or BC or MK
     LF = re.search(r'L(\d+)', flags); BETA = int(LF.group(1)) / 100 if LF else 0.0; LF = LF is not None
     assert not (LF and (MK or 's' in flags or AL or DL or 'j' in flags)), 'latent forcing is built for plain windows with velocity codes'
-    DY, DQ = 'y' in flags, 'q' in flags; SKE = 'e' in flags; LOOP = 'l' in flags; assert SKE or not LOOP, 'l loops the sketch pass: needs e'
+    DY, DQ = 'y' in flags, 'q' in flags; GRP = 'v' in flags; assert not GRP or (DY and 'r' in flags), 'v groups rhy windows: needs r and y'; SKE = 'e' in flags; LOOP = 'l' in flags; assert SKE or not LOOP, 'l loops the sketch pass: needs e'
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
@@ -219,7 +223,7 @@ def arm_main(arm, sp, out):
         import body_sketch as bk
         SKR = bk.Sketcher(SKB, SKC, SC, np.random.default_rng(7)); SKD = [SKR.tokens(sc_) for sc_ in SC]; SKV = {c: SKR.tokens(VS[c]) for c in VS}
         log(arm, 'sketch: %d mm blocks, content %s%s; sketch tokens per scan median %d, max %d' % (16 * SKB, SKC, ' (64 components keep %.3f of the variance)' % SKR.kept if SKC == 'pca' else '', int(np.median([len(k['cen']) for k in SKD])), max(len(k['cen']) for k in SKD)))
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP, group=GRP).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -273,7 +277,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, loop=LOOP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, loop=LOOP, group=GRP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -497,7 +501,32 @@ def arm_main(arm, sp, out):
         """a covered copy seen without the hint (a character with no loose-part mask)"""
         def __init__(s, sc): s.__dict__.update(sc.__dict__); s.feat = sc.feat.copy(); s.feat[:, -1] = 0
     NSV = va[:: max(1, len(va) // E('NSV', 8))][:E('NSV', 8)]
-    tt = time.time()
+    GRAT, GLAM = float(os.environ.get('GRATIO', 0.5)), float(os.environ.get('GLAM', 0.01))
+    if GRP and (c0 is None or c0.get('arm') != arm):                                      # plan v9 4f: merge thresholds, stage by stage, by bisection on fixed noisy windows
+        cr = np.random.default_rng(123); cal = []
+        for _ in range(max(1, E('GCAL', 32) // B)):
+            its = []
+            for _ in range(B):
+                sc = SC[cr.integers(len(SC))]; ii, ss, cc = window(sc, W, cr)
+                t = draw(cr, len(ii)) if cr.random() < 0.5 else np.full(len(ii), draw(cr, 1)[0], np.float32)
+                its.append((sc, ii, ss, cc, cr.standard_normal((len(ii), 64)).astype(np.float32), t))
+            cal.append(batch(its, dev))
+        def frac(j):
+            u = h_ = 0
+            with torch.no_grad(), torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'):
+                for b_ in cal:
+                    fl(b_); u += sum(g[j]['units'] for g in fl.gstats); h_ += sum(g[j]['hard'] for g in fl.gstats)
+            return h_ / u
+        fl.eval(); fl.tau[1] = 9.0
+        for j in range(2):
+            lo, hi = -1.0, 1.0
+            for _ in range(E('GBIS', 12)):
+                fl.tau[j] = (lo + hi) / 2; f_ = frac(j)
+                if f_ > GRAT: hi = float(fl.tau[j])                                         # too many groups left: lower the bar
+                else: lo = float(fl.tau[j])
+            fl.tau[j] = (lo + hi) / 2; log(arm, 'group stage %d: threshold %.4f keeps %.3f of its units (target %.2f)' % (j + 1, float(fl.tau[j]), frac(j), GRAT))
+        fl.train(); del cal
+    GH = []; tt = time.time()
     if dev == 'cuda': torch.cuda.reset_peak_memory_stats()
     for step in range(s0, S + 1):
         if 'w' in flags: pick = rng.choice(len(SC), B, p=last / last.sum())
@@ -555,6 +584,12 @@ def arm_main(arm, sp, out):
             for q, (sc, ii, *_r) in enumerate(items): m[q, :len(ii)] &= torch.tensor(~sc.flag[ii], device=dev)
         with torch.autocast(dev, dtype=AMP, enabled=dev == 'cuda'): v = fl(b)
         per = ((v.float() - b['v']) ** 2).mean(-1); loss = per[m].mean() if m.any() else v.sum() * 0.0; lf = loss.item(); extra = ''
+        if GRP:                                                                           # HiT eq. 4 (H-Net's ratio loss), per stage, counts over the whole batch
+            fr = []
+            for j in range(2):
+                u = sum(g[j]['units'] for g in fl.gstats); fh = sum(g[j]['hard'] for g in fl.gstats) / u; fs = sum(g[j]['soft'] for g in fl.gstats) / u
+                loss = loss + GLAM * (1 + (fh - GRAT) * (fs - GRAT) / (GRAT * (1 - GRAT))); fr.append(fh)
+            GH.append(fr); extra += ' groups %.3f / %.3f' % tuple(np.mean(GH[-250:], 0))
         if LF:
             ld = (((fl.detail.float() - x1) / (1 - tv).clamp(min=1 / 3)) ** 2)[kb].mean()
             if m.any(): LV['c'].append(lf)

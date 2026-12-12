@@ -20,6 +20,19 @@ TMIN = 0.05                                                                     
 DBITS = 6                                                                                # latent forcing: one voxel label as 6 sign bits (51 decoder classes < 64; analog bits, Chen et al. 2023)
 LOOP_MAX = 32                                                                            # A12 stopping rule: at most this many passes (LoopMap's test-time cap)
 DVOX = 512                                                                               # voxels per 16 mm token (8 x 8 x 8 at 2 mm)
+GROUP_ROUNDS = 3                                                                         # plan v9 4f: matching rounds per grouping stage (a stage merges at most 2^3 x)
+GROUP_HANDSHAKES = 8                                                                     # matching passes per round (each pass pairs free units that pick each other)
+GROUP_TS = 0.1                                                                          # HiT eq. 11: temperature of the soft count
+GROUP_TR = 0.05                                                                          # HiT eq. 9: temperature of the soft token-to-group weights
+
+def token_edges(idx):
+    """6-neighbour pairs (both directions) among tokens at integer grid positions idx (n, 3): (E, 2) local indices"""
+    idx = np.asarray(idx, np.int64); lo = idx.min(0) if len(idx) else np.zeros(3, np.int64); g = idx - lo + 1; P = int(g.max()) + 2 if len(g) else 2
+    key = (g[:, 0] * P + g[:, 1]) * P + g[:, 2]; o = np.argsort(key); ks = key[o]; out = []
+    for st in (P * P, P, 1):
+        j = np.searchsorted(ks, key + st); j = np.minimum(j, len(ks) - 1); hit = ks[j] == key + st
+        a = np.flatnonzero(hit); out.append(np.c_[a, o[j[hit]]])
+    e = np.concatenate(out) if out else np.zeros((0, 2), np.int64); return np.concatenate([e, e[:, ::-1]]).astype(np.int64)
 
 def waves(lam, n):
     """n angular frequencies with wavelengths spaced geometrically from lam[0] to lam[1]"""
@@ -33,7 +46,7 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False, group=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
@@ -54,7 +67,15 @@ class BodyFlow(nn.Module):
         X the input tokens (re-injected every pass), Z the last pass's output, W_Z zero at the start (so one pass is the
         model as it was). b['K'] (B,) gives each window's pass count (absent: 1); 0 = until the change of Z between
         passes stops shrinking, at most LOOP_MAX passes (s.passes keeps the counts used). In training all passes but
-        the last run without gradients."""
+        the last run without gradients.
+        group: plan v9 4f (HiT, Wu et al. 2026). Layers split 1/5 : 1/5 : rest : 1/5 : 1/5. After the first and second
+        part, the interior tokens are grouped: a router (token state + depth features -> unit q, k) gives the
+        average-linkage affinity S_ij = (q_i.k_j + q_j.k_i)/2; hard groups by up to GROUP_ROUNDS rounds of matching
+        over the 6-neighbour graph (locally dominant matching, as in multilevel graph coarsening), a matched pair merged
+        when its affinity >= s.tau[stage]; soft weights A over the token's own and neighbouring groups pool the states (and rotary
+        positions) into one token per group. After the core, each token reads back sum_g A_ig z_g plus a skip of its
+        own state (projection, identity at the start). Shell, skeleton and source tokens are never grouped. Needs rot
+        and daxis (b['edges'], from batch). s.gstats: per stage and window (units, hard count, soft count)."""
         super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
@@ -76,6 +97,13 @@ class BodyFlow(nn.Module):
         if sketch:
             s.kind2 = nn.Embedding(2, d); s.zin2 = nn.Linear(C, d)                                             # 0 sketch, 1 sketch shell
             s.out2 = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, C)); nn.init.zeros_(s.out2[1].weight); nn.init.zeros_(s.out2[1].bias)
+        s.group = group; s.gstats = []
+        if group:
+            assert rot and daxis and not (loop or sketch or lf or align_dim), 'group is built for rhy windows'
+            s.gn = nn.ModuleList([nn.LayerNorm(d) for _ in range(2)]); s.gq = nn.ModuleList([nn.Linear(d + 16, 64) for _ in range(2)]); s.gk = nn.ModuleList([nn.Linear(d + 16, 64) for _ in range(2)])
+            s.gskip = nn.ModuleList([nn.Linear(d, d, bias=False) for _ in range(2)])
+            for L_ in s.gskip: nn.init.eye_(L_.weight)
+            s.register_buffer('tau', torch.zeros(2))                                                    # merge thresholds, set by calibration before training, then fixed
         if lf:
             DV = DVOX * DBITS; s.vin = nn.Sequential(nn.Linear(DV, 128), nn.Linear(128, d)); s.tin2 = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
             s.vout = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, DV)); nn.init.zeros_(s.vout[1].weight); nn.init.zeros_(s.vout[1].bias)
@@ -103,14 +131,92 @@ class BodyFlow(nn.Module):
         if s.rot:                                                                                    # interior and shell at their positions, a skeleton token at its segment's origin, the source token unturned
             rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1)
             if s.daxis: rp = torch.cat([rp, torch.cat([b['idep'], b['sdep'], b['kdep'], torch.zeros_like(b['idep'][:, :1])], 1)[..., None]], -1)
-            a = rp[..., s.rax] * s.rw; ang = (a.cos()[:, None], a.sin()[:, None])
-        o = s.run(h, pad, ang, b.get('K') if s.loop else None)
+            ang = s.angles(rp)
+        if s.group:
+            s.gstats = []; o = s.grun(h, pad, rp, b['mask_i'].sum(1).tolist(), b['edges'])
+        else: o = s.run(h, pad, ang, b.get('K') if s.loop else None)
         if s.mid is not None: s.mid = s.mid[:, :hi.shape[1]]                                         # interior tokens' middle-layer states, for the alignment head
         if s.lf: s.detail = s.vout(o[:, :hi.shape[1]])
         oi = o[:, :hi.shape[1]]; o = s.out(oi)
         if s.sketch: o = torch.where(b['isk'][..., None], s.out2(oi).to(o.dtype), o)
         if s.xpred: o = (o.float() - b['zt']) / (1 - b['t']).clamp(min=TMIN)[..., None]              # clean-code output -> velocity (t = 1 is clean)
         return o
+    def angles(s, rp):
+        a = rp[..., s.rax] * s.rw; return (a.cos()[:, None], a.sin()[:, None])
+    def gstage(s, j, h, r, E):
+        """one grouping stage on n units: states h (n, d), rotary positions r (n, 4), edges E (e, 2) both directions.
+        Returns hard labels (n,), soft pairs (unit, group), their weights A, group count G, soft count."""
+        import torch.nn.functional as F
+        n = h.shape[0]; dev = h.device; tau = s.tau[j].float()
+        dz = r[:, 3:4].float() * s.rw[s.rax == 3][None]
+        f = torch.cat([s.gn[j](h).float(), dz.sin(), dz.cos()], -1)
+        q = F.normalize(s.gq[j](f).float(), dim=-1); k = F.normalize(s.gk[j](f).float(), dim=-1)
+        lab = torch.arange(n, device=dev); soft = q.new_zeros(())
+        def means(lab, G):
+            c = torch.zeros(G, device=dev).index_add_(0, lab, torch.ones(n, device=dev))[:, None]
+            return torch.zeros(G, q.shape[1], device=dev).index_add_(0, lab, q) / c, torch.zeros(G, k.shape[1], device=dev).index_add_(0, lab, k) / c
+        aff = lambda Q, K_, u, v: 0.5 * ((Q[u] * K_[v]).sum(-1) + (Q[v] * K_[u]).sum(-1))   # mean of S over the two groups' member pairs (S is bilinear)
+        for rnd in range(GROUP_ROUNDS):
+            G = int(lab.max()) + 1 if n else 0; ge = lab[E]; ge = ge[ge[:, 0] != ge[:, 1]]
+            if not len(ge): break
+            ge = torch.unique(ge, dim=0); Q, K_ = means(lab, G); a = aff(Q, K_, ge[:, 0], ge[:, 1]).detach()
+            u = torch.arange(G, device=dev); free = torch.ones(G, dtype=torch.bool, device=dev); pu, pv = [], []
+            for _ in range(GROUP_HANDSHAKES):                                       # locally dominant matching (Preis 1999; Manne & Bisseling 2007): free pairs that pick each other
+                em = free[ge[:, 0]] & free[ge[:, 1]]
+                if not em.any(): break
+                g2, a2 = ge[em], a[em]; best = torch.full((G,), -float('inf'), device=dev).scatter_reduce(0, g2[:, 0], a2, 'amax')
+                isb = a2 >= best[g2[:, 0]]; bv = torch.full((G,), G, device=dev, dtype=torch.long).scatter_reduce(0, g2[isb, 0], g2[isb, 1], 'amin')
+                mut = (bv < G) & (bv[bv.clamp(max=G - 1)] == u) & (u < bv)
+                if not mut.any(): break
+                pu.append(u[mut]); pv.append(bv[mut]); free[u[mut]] = False; free[bv[mut]] = False
+            if not pu: break
+            cu, cv = torch.cat(pu), torch.cat(pv); ps = aff(Q, K_, cu, cv); sig = torch.sigmoid((ps - tau) / GROUP_TS); ok = ps.detach() >= tau
+            last = (not ok.any()) or rnd == GROUP_ROUNDS - 1
+            soft = soft + sig[ok].sum() + (sig[~ok].sum() if last else 0.0)
+            if not ok.any(): break
+            m = u.clone(); m[cv[ok]] = cu[ok]; lab = torch.unique(m[lab], return_inverse=True)[1]
+        G = int(lab.max()) + 1 if n else 0; Q, K_ = means(lab, G)
+        key = torch.unique(torch.cat([torch.arange(n, device=dev), E[:, 0]]) * G + torch.cat([lab, lab[E[:, 1]]]))
+        pi, pg = key // G, key % G
+        e = 0.5 * ((q[pi] * K_[pg]).sum(-1) + (k[pi] * Q[pg]).sum(-1)) / GROUP_TR
+        mx = torch.full((n,), -float('inf'), device=dev).scatter_reduce(0, pi, e.detach(), 'amax'); w = (e - mx[pi]).exp()
+        A = w / torch.zeros(n, device=dev).index_add_(0, pi, w)[pi]
+        return lab, pi, pg, A, G, n - soft
+    def grun(s, h, pad, rp, ni, edges):
+        """the layers with two grouping stages (plan v9 4f), each window alone (its padding dropped)"""
+        import torch.nn.functional as F
+        L_ = s.enc.layers; nl = len(L_); p = nl // 5; cut = [0, p, 2 * p, nl - 2 * p, nl - p, nl]
+        def layer(L, x, cs, sn, sc):
+            B, S, d = x.shape; H = L.self_attn.num_heads
+            q, k, v = F.linear(L.norm1(x), L.self_attn.in_proj_weight, L.self_attn.in_proj_bias).view(B, S, 3, H, d // H).permute(2, 0, 3, 1, 4)
+            q = rotate(F.normalize(q.float(), dim=-1), cs.float(), sn.float()) * (sc.float()[None, :, None, None] * (d // H) ** 0.5); k = rotate(F.normalize(k.float(), dim=-1), cs.float(), sn.float())
+            o = F.scaled_dot_product_attention(q.to(v.dtype), k.to(v.dtype), v).transpose(1, 2).reshape(B, S, d)
+            x = x + L.self_attn.out_proj(o); return x + L.linear2(F.gelu(L.linear1(L.norm2(x))))
+        def part(x, r, a, b_):
+            from torch.utils.checkpoint import checkpoint
+            cs, sn = s.angles(r)
+            for i in range(cut[a], cut[b_]):
+                args = (L_[i], x, cs, sn, s.qk[i]); x = checkpoint(layer, *args, use_reentrant=False) if getattr(s, 'ckpt', False) and s.training else layer(*args)
+            return x
+        def pool(A, pi, pg, G, v):
+            w = A.to(torch.float32)[:, None]; num = torch.zeros(G, v.shape[1], device=v.device).index_add_(0, pg, w * v[pi].float())
+            return num / torch.zeros(G, device=v.device).index_add_(0, pg, w[:, 0])[:, None]
+        out = torch.zeros_like(h)
+        for i in range(h.shape[0]):
+            keep = (~pad[i]).nonzero()[:, 0]; x = h[i, keep][None]; r = rp[i, keep][None]; n = int(ni[i]); E = edges[i]; saved = []; st = []
+            for j in range(2):
+                x = part(x, r, j, j + 1); hi = x[0, :n]; lab, pi, pg, A, G, ks = s.gstage(j, hi, r[0, :n], E)
+                st.append(dict(units=n, hard=G, soft=ks)); saved.append((hi, r, pi, pg, A, n))
+                ge = lab[E]; E = torch.unique(ge[ge[:, 0] != ge[:, 1]], dim=0) if len(ge) else ge
+                x = torch.cat([pool(A, pi, pg, G, hi).to(x.dtype)[None], x[:, n:]], 1); r = torch.cat([pool(A, pi, pg, G, r[0, :n])[None].to(r.dtype), r[:, n:]], 1); n = G
+            x = part(x, r, 2, 3)
+            for j in (1, 0):
+                hi, r, pi, pg, A, n0 = saved[j]; z = x[0, :n]
+                back = torch.zeros(n0, z.shape[1], device=z.device).index_add_(0, pi, A[:, None] * z[pg].float())
+                x = torch.cat([(back + s.gskip[j](hi).float()).to(x.dtype)[None], x[:, n:]], 1); n = n0
+                x = part(x, r, 4 - j, 5 - j)
+            out[i, keep] = x[0].to(out.dtype); s.gstats.append(st)
+        s.mid = None; return out
     def run(s, h, pad, ang=None, K=None):
         """the encoder layers by hand with the same weights as nn.TransformerEncoderLayer (pre-norm, gelu). No attention
         mask is ever passed: each window of the batch runs alone with its padding tokens dropped, so
@@ -195,7 +301,9 @@ def batch(items, dev):
         out['src'][b] = sc.src; out['age'][b] = sc.age; out['sex'][b] = sc.sex
     for b in range(B):                                                                   # padding positions of the segment ids
         out['seg'][b, ~out['mask_i'][b]] = 0; out['sseg'][b, ~out['mask_s'][b]] = 0
-    return {k: torch.tensor(v, device=dev) for k, v in out.items()}
+    r = {k: torch.tensor(v, device=dev) for k, v in out.items()}
+    r['edges'] = [torch.tensor(token_edges(sc.idx[ii]) if hasattr(sc, 'idx') else np.zeros((0, 2), np.int64), device=dev) for sc, ii, *_ in items]       # plan v9 4f: 6-neighbour pairs of each window's interior tokens
+    return r
 
 def train_items(scans, W, B, rng, forcing=0.5):
     """B windows; with probability `forcing` each token has its own t (diffusion forcing), else one shared t"""
