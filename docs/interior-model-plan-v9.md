@@ -1334,6 +1334,33 @@ of the long run.
 The recipe that survived stages 1 to 3, at the size stage 3 supports and at least E1c's length; then the first
 completion round. Waits for the head and body merge (decision 3).
 
+**Long-run plan (2026-12-12, user: "go to the long run"; for review, not started).**
+- **Recipe:** `rhye` (rotary positions, noise-heavy levels, depth axis, the 48 mm sketch kind). The sketch kind is
+  kept, although sketch-then-fill lost at 30M, because the open question is exactly whether a bigger, longer-trained
+  model draws the sketch well. Sketch windows are cheap (about 2,000 tokens). Its whole-scan test reports both
+  assemblies; independent windows stay the default until the sketch beats them. Full shell (`F`) and guidance (`G`)
+  are left out (4g: under 0.02). Noise-tuned decoder; A8 piece clean-up in scoring.
+- **Size and length:** the 8 mm-era scaling runs (G3/G5) found 4× the steps paid twice what 3× the size paid, and
+  picked 300M. Windows are still 4,000 tokens, so their step times carry over: 300M ran 0.54–0.73 s per step on an
+  A100 (G5, G3), and 30M `rhg` ran 0.27 s per step (A10 smoke).
+- **Order:** a short profiling run on the chosen card first (speed, memory, a held-out score, no ask needed under the
+  small-run rule), then the run, saving every 2,000 steps so a dropped session resumes. Evaluated every 10k steps
+  on 18 windows (sampled Dice), at the end on all 130 windows plus 16 whole scans.
+
+| option | card | steps | time | cost (A100 13.1 units/h, L4 2.3/h) |
+|---|---|---|---|---|
+| a. 30M (today's size) | L4 | 100k | 14–22 h | 32–51 units |
+| b. 300M | A100 | 60k | 9–12 h | 120–160 units |
+| c. 300M | A100 | 100k | 15–20 h | 200–265 units |
+| profiling run before b or c | A100 | 500 | about 20 min | about 5 units |
+
+- **Data (decision 3).** Today's codes hold the trunk, the head as TotalSegmentator labels it (no eyes, teeth or
+  tongue), femur and humerus but no shin, foot, forearm or hand, and no hair or cloth covers. Adding the MARROW heads
+  (U2–U4), the limbs (C4) or covers (C3) changes the autoencoder's classes, so the codes are re-encoded. A long run
+  on today's codes is then continued on the new codes, not repeated. Its first 50k+ steps learn
+  the body layout, which the new labels refine rather than replace. The cost of that continuation is unknown until
+  tried. Waiting for U2–U4 and C4 first costs a few days of data work and about 10 units of autoencoder fine-tuning.
+
 ### Which findings carry forward
 
 | finding | used by |
