@@ -700,10 +700,10 @@ reference), so they judge the layouts against each other, not the labels.
   comparison is the point. The useful part of the idea (structure-following tokens) is carried on in 4f, where the
   voxels stay in cubes.
 
-## 4f. Learned token grouping inside the generator (2026-12-11, user's find, for review; not built)
+## 4f. Learned token grouping inside the generator (2026-12-11, user's find; build plan below, for review; not built)
 
 **Source.** HiT, "Hierarchical Diffusion Transformer for End-to-End Image Generation" (Wu et al., arXiv 2611.22962,
-2026-11-17, CC BY 4.0). Read only from an agent's summary so far; read the method in full before any build.
+2026-11-17, CC BY 4.0). Method read in full 2026-12-11: see the build plan at the end of this section.
 - Pixel-space image generation without an autoencoder. Every 16-pixel patch is a token at the input. Inside the
   network the model scores which neighbouring tokens belong together (learned affinity) and hard-groups them, pooling
   each group into one token: 256 → 128 → 64 tokens in two stages. The middle blocks (3/3/6/3/3 layout) run on the
@@ -777,6 +777,88 @@ both ratios (10 of 10). Picture: `E:/interior_data/group_check/s0420.png` (priva
   (0.548), while content groups keep 0.853. The sketch's weak point may be its fixed blocks as much as the model.
 - Before building: read HiT's method in full (affinity, hard grouping with soft pooling, ratio loss, how the
   ungrouping restores each token).
+
+### 4f build plan (2026-12-11, written after reading HiT in full; for review, not built)
+
+**HiT's method, as the paper states it** (arXiv 2611.22962 v1, sections 3-4 and appendix A; read in full by an agent,
+tail of appendix A from its summary).
+- **Layout.** 18 blocks as 3/3/6/3/3: full-size encoder, one grouping stage (2x fewer tokens), 3 blocks, a second
+  stage (2x again), 6 core blocks on the groups, then ungrouping in reverse. Each level has a skip: the encoder states,
+  through a learned d x d projection that starts as the identity, are added to the ungrouped output. Condition tokens
+  (class, time) bypass grouping.
+- **Affinity.** Two projections of the token states give unit vectors q_i, k_i; S_ij = ½(q_i·k_j + q_j·k_i), over
+  all token pairs (no neighbourhood). No timestep input of its own: grouping changes with noise only through the
+  states.
+- **Hard groups.** Average-linkage merging (merge the two groups with the highest mean affinity) while the affinity
+  stays above a threshold τ. τ is set once before training on 1,024 fixed noisy examples so the counts hit the
+  target, then frozen. Counts vary per image.
+- **Soft pooling and ungrouping.** Each token's weight on each group: e_ig = mean of S_ij over the group's members,
+  A_ig = softmax over groups of e_ig / 0.05. Group token = A-weighted mean of all tokens' states; after the core, each
+  token reads back Σ_g A_ig z_g, plus its skip. The hard partition is held fixed in the backward pass; gradients
+  reach the router only through A (no straight-through trick).
+- **Ratio loss** (H-Net's): L = 1 + (f_h − ρ)(f_s − ρ) / (ρ(1 − ρ)) per stage, ρ the target fraction, f_h the hard
+  count fraction over the whole batch (constant in backprop), f_s a soft count: N − Σ over the merge tree's merges of
+  sigmoid((affinity − τ) / 0.1). Weight 0.01.
+- **Group positions.** None by default; a centroid rotary position helped the smaller model (12.27 → 11.35 FID).
+- **Ablations that matter to us.** Learned against fixed groups 6.61 against 7.11 FID (table 7, now checked). Soft
+  readback over all groups against hard readback: 6.61 against 7.97; pooling only within the hard group 10.2-10.3
+  (table 3): the soft weights are most of the gain. 2x then 2x beats 4x in one stage (6.61 against 9.59) and beats
+  deeper compression (2x4 6.89, 4x4 10.78). Fewer full-size blocks hurts (2/2/10/2/2: 8.48).
+- Not stated: code, compute, failure modes, how variable group counts are batched.
+
+**What carries over, and what changes for us.**
+1. *Only interior tokens are grouped.* Shell, skeleton and source tokens stay as they are in every layer, as HiT's
+   condition tokens do. A group token keeps the noise level of its members only through its pooled state.
+2. *Neighbours only, not all pairs.* Two reasons. All-pairs average linkage on 4,000 tokens costs seconds per window
+   on the CPU, every step. And `rhyq` showed that letting far-apart tokens share a frame makes stray pieces; the
+   free check's groups were contiguous and still won. Hard groups come from rounds of heavy-edge matching on the
+   6-neighbour token graph (each group joins the neighbour group it has the highest mean affinity with, if the
+   choice is mutual and above τ). This is the standard coarsening step of multilevel graph partitioning (METIS,
+   Graclus; `torch_cluster.graclus_cluster` does it on the GPU). If that package will not install on Colab, the same
+   step is about 20 lines of scatter operations. Up to two rounds per stage, so a stage can merge up to 4x where
+   the body is plain.
+3. *Soft weights stay local.* A_ig over the groups of a token's own and neighbouring groups. That keeps the memory
+   small, and a token cannot read from an organ two hand-widths away. HiT's soft weights are global; this is a
+   difference, and it is in the arm's notes.
+4. *The router also sees depth.* Its input is the token state plus Fourier features of the depth below the skin.
+   The free check showed that depth is the one input that helps fairly while codes are still noisy (+0.08 Dice at
+   1/4). No other hand-set affinity term.
+5. *Group positions:* the A-weighted mean of x, y, z and depth, used by rotary in the core layers. HiT's default is
+   none, but HiT's small model gained from centroids, and our attention has no other position input.
+6. *Layout for `30m` (10 layers):* 2/2/2/2/2 with two 2x stages, so the core runs on about 1/4 of the interior
+   tokens. Same width, so the parameters are the same as `rhy` plus about 1.5% (router and skip projections).
+7. *Batching:* already solved. `BodyFlow.run` runs each window alone with its padding dropped, so a different group
+   count per window needs no padding or mask.
+8. *τ:* set at the start on 256 fixed noisy training windows (stage 1 first, then stage 2), then frozen; the ratio
+   loss (weight 0.01, targets ½ per stage) holds the count.
+
+**The arm: `30m:rhyv`** (`v` = learned grouping). Everything else as `rhy`: 14k steps, W 4,000, B 4, same seed,
+same data and noise ladder. Code: `body_flow.py` (a `Group` module and `run` split into 5 parts) and
+`t3_flow_job.py` (flag `v`, ratio loss, τ set-up, group counts and soft-count fraction in the log).
+
+**Checks before any Colab time (local, under 20 min).**
+- Tiny model, 50 steps: the group counts follow the target within 10% after τ is set; the router's weights get
+  gradients; the ratio loss moves the counts when the target is changed; with the router forced to "never merge"
+  the model's output equals the plain model's (skip at identity, A = identity).
+- Time and memory per step against `rhy` on the local card at W 1,000.
+- A picture of the hard groups on one window at t = 0.1, 0.5, 0.9 (from the untrained router, plumbing only).
+
+**Scoring and gate.** Against `rhy` at 14k steps, both scored with the noise-tuned decoder (`8_set_rk8n`; `rhy`'s
+checkpoint re-scored in the same job, since its table above used the old decoder):
+- 130 held-out windows: Dice, set accuracy, pieces, the four depth bands; paired interval per window.
+- 16 whole scans with independent windows (the 4d test).
+- Seconds per step (the core runs on 1/4 of the tokens, so it should be cheaper).
+- Pictures of the learned groups at t = 0.1, 0.5, 0.9 on two held-out scans: do they follow organs?
+- **Pass:** held-out Dice better than `rhy` with the paired interval above 0, and pieces not more than 10% worse.
+  If it passes, the next step is to let the groups stand in for the fixed 48 mm sketch (4c), which is where the
+  free check says the most is lost.
+- **Fail:** dropped. Grouping that cannot beat plain attention at equal parameters here would not rescue the
+  sketch either.
+
+| step | card | time | cost |
+|---|---|---|---|
+| build + local checks | local | about half a day | none |
+| `rhyv` + `rhy` re-score | Colab L4 | about 3 h | about 7 compute units (asked first) |
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
