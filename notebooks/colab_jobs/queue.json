@@ -589,7 +589,7 @@
   },
   {
    "id": "v9_long",
-   "note": "plan v9 stage 4 long run (user go 2026-12-12, on an 80 GB card only): 300m:rhye, 60k steps from scratch, no recompute; eval every 10k on 18 windows, final on all held-out windows + 16 whole scans; resumes from flow.pt",
+   "note": "plan v9 stage 4 long run (user go 2026-12-12, on an 80 GB card only): 300m:rhye, 60k steps from scratch, no recompute; eval every 10k on 18 windows, final on all held-out windows + 16 whole scans; resumes from flow.pt; G4 (RTX PRO 6000, 96 GB) allowed (user 2026-12-12)",
    "job": "t3_flow_job.py",
    "min_gb": 70,
    "env": {
@@ -611,7 +611,7 @@
     "SKETCH_B": "3",
     "SKETCH_CONTENT": "pca",
     "NWHOLE": "16",
-    "GPUS": "H100,80GB",
+    "GPUS": "H100,80GB,RTX PRO 6000",
     "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
     "NVW": "18"
    }
