@@ -90,7 +90,7 @@ from noise on validation scans, decoded by the autoencoder and scored per struct
 autoencoder's own decoding of the same window as the ceiling. Windows are centred per body region (thorax, lumbar,
 pelvis, femur, when the scan has them), so the partial-data arm can be judged per region. At the end the sampling
 runs on all validation scans; the sampled codes are saved.
-Uploads <OUT>/<arm>/ (flow.pt with optimiser every 2,000 steps, resume as T2; result.json; samples.npz) and
+Uploads <OUT>/<arm>/ (flow.pt with optimiser at every EVAL step, resume as T2; result.json; samples.npz) and
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
