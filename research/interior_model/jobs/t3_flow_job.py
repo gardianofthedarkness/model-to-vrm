@@ -118,6 +118,7 @@ def gen_char(ed, whole, add_depth, fit_feat, ae, out, mean, std, segs, dev, AMP,
     outline_depth on her mesh solid, the scans' own rule). Assembly WHOLE_MODE (indep: the default whole-scan assembly).
     Outside her tokens the grid holds the median outside code of a held-out scan. Decoded by the autoencoder.
     Writes <out>/gen_<tag>.npz: pred (decoded label per 2 mm voxel, the autoencoder's classes), codes (N, 64), own."""
+    import torch
     from body_flow import Scan
     z = dict(np.load(os.path.join(ed, 'elf.npz'))); meta = json.load(open(os.path.join(ed, 'elf_meta.json'))); dz = np.load(os.path.join(ed, 'elf_depth.npz'))
     sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, np.zeros((len(z['idx']), 64), np.float32), mean, std, dict(age=meta['age'], sex=meta['sex']), len(segs))
