@@ -643,6 +643,34 @@
     "TAG": "v9_300m_60k_indep_s0",
     "CKPT": "0"
    }
+  },
+  {
+   "id": "v9_elf2",
+   "note": "rerun of v9_elf after the grid channel fix (a972f68)",
+   "job": "t3_flow_job.py",
+   "min_gb": 16,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "ARMS": "300m:rhye",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "W": "4000",
+    "B": "4",
+    "SKETCH_B": "3",
+    "SKETCH_CONTENT": "pca",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    "STEPS": "60000",
+    "PAR": "1",
+    "OUT": "v9_elf",
+    "INIT_FROM": "v9_long/300m_rhye/flow.pt",
+    "GEN_CHAR": "elf_body",
+    "WHOLE_MODE": "indep",
+    "SEED": "0",
+    "TAG": "v9_300m_60k_indep_s0",
+    "CKPT": "0"
+   }
   }
  ]
 }
