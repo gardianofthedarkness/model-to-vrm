@@ -1109,7 +1109,7 @@ the two groups; 16 mm majority labels are too coarse for the radial coordinate; 
 A sound version needs a humerus-only axis from voxel labels and arms matched for field of view. The a14 pose counts
 use the same unit ("20 cm of arm bones", not of humerus); the angles stand.
 
-## 4i. Direction-aware positions and turned limbs (2026-12-13, user's direction; test running)
+## 4i. Direction-aware positions and turned limbs (2026-12-13, user's direction; first test done)
 
 The user's point: posing the input to match the scans is not the route. The model must fill poses it has not seen,
 so the encoding has to know how a limb lies ("cylindric direction"). Build, with the autoencoder frozen:
@@ -1156,6 +1156,40 @@ units and over the arm's units, pieces), apart for directions inside the cone an
 windows on untouched validation scans show whether `D` costs anything on the trunk. `D` goes into the next retrain if
 it fills the held-out directions clearly better than the control at no cost elsewhere. If both fail there, the next
 step is pose-free cylinder tokens (a new limb autoencoder), asked first.
+
+**Result (2026-12-13, `v9_turn`, L4, 18 + 173 minutes).** Data: 264 training crops from 37 arm scans, 156 test crops
+from 15 scans (78 in the cone, 78 outside). Differences are `D` minus control, paired per crop, 95% interval from a
+bootstrap over scans.
+
+| Test crops (arm units Dice; autoencoder ceiling 0.97) | Control | `D` | Difference |
+|---|---|---|---|
+| Directions in the held-out cone | 0.626 | 0.667 | +0.041 (+0.027 to +0.055) |
+| Directions outside the cone | 0.636 | 0.663 | +0.027 (+0.009 to +0.044) |
+
+| Untouched validation scans (all units Dice) | Control | `D` | Difference |
+|---|---|---|---|
+| Head (13 windows) | 0.537 | 0.506 | -0.032 (-0.047 to -0.018) |
+| Thorax (49) | 0.483 | 0.461 | -0.021 (-0.027 to -0.016) |
+| Lumbar (23) | 0.517 | 0.513 | -0.003 (-0.015 to +0.010) |
+| Pelvis (22) | 0.594 | 0.595 | -0.001 (-0.013 to +0.007) |
+| Femur (23) | 0.608 | 0.606 | -0.005 (-0.020 to +0.007) |
+
+Three readings. (1) The held-out cone was not harder than the rest for the control (0.626 against 0.636): random
+turns alone already carry over to a direction 30 degrees from the nearest seen one, so this test does not show what a
+direction far from all training does. (2) `D` helps the turned arms in every direction, and also makes more stray
+pieces there (+85 in the cone, +40 outside, on about 1,100). (3) `D` costs on head and thorax, so the rule above is
+not met and `D` does not go into the retrain as it is. The cost follows the quality of the stored frames. They are
+each bone's principal axes, and over 300 cache scans the share of scans whose frame axes lie within 30 degrees of
+the common direction is: pelvis 0.98, lumbar 0.96 to 0.99, femur 0.85 to 0.89, neck 0.83 to 0.95, thorax 0.61 to
+0.88, head 0.49 to 0.88, humerus (mostly shoulder stumps) 0.24 to 0.91. By unit group the loss of `D` on untouched
+scans is arm units -0.064, girdle -0.041, neck -0.037, head -0.029, legs +0.005. Where the frame is the same from
+scan to scan `D` is free; where it is rebuilt from the bone (the turned arms) it helps; where it points anywhere it
+hurts. This is a correlation over six parts, not a controlled test.
+
+Next, cheap: frames from anatomy instead of principal axes for every segment (as `body_turn.arm_frames` does for
+arms: long axis from the neighbouring segments, side axis from left-right pairs), then the same two arms again
+(about 8 units). The test set gets a wider held-out region as well (all directions within 60 degrees of left-right),
+so that "unseen" is far from every training direction. Files: `v9_turn/` in the private repository.
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 

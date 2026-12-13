@@ -106,7 +106,7 @@ GEN_CHAR (generate only): a character's input folder (elf_body.py output plus el
 finished checkpoint (INIT_FROM, STEPS = its step) instead of training; see gen_char. WHOLE_MODE, SEED, TAG for it.
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
-windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt, or one path for every arm: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
+windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), NTURN (all turned test crops), TURN_KEEP (1: decoded turned crops saved as turn_<name>.npz), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt, or one path for every arm: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
 import os, sys, json, time, subprocess, threading, urllib.request, numpy as np
 t0 = time.time()
 E = lambda k, d: type(d)(os.environ.get(k, d))
@@ -470,6 +470,7 @@ def arm_main(arm, sp, out):
             sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
             res[nm] = dict(tokens=len(ii), cone=bool(TV[nm]['cone']), scan=TV[nm]['scan'], pieces=[npieces(pg, win), npieces(pr, win), npieces(np.where(tg == NONE, -1, lot[np.minimum(tg, NT - 1)]), win)], set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'],
                            dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+            if os.environ.get('TURN_KEEP'): np.savez_compressed(os.path.join(out, 'turn_' + nm + '.npz'), pred=pg.astype(np.uint16), ae=pr.astype(np.uint16), truth=tg.astype(np.uint16))   # decoded crops for pictures (local only)
         fl.train()
         def agg(keys):
             p = [v for k in keys for v in res[k]['dice'].values()]; q = [v for k in keys for n_, v in res[k]['dice'].items() if 'humerus' in n_]
