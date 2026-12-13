@@ -699,6 +699,32 @@
     "TAG": "v9_300m_60k_indep_s0",
     "CKPT": "0"
    }
+  },
+  {
+   "id": "v9_mirror",
+   "note": "plan v9 4h mirror axis (user go 2026-12-13): rhy + M, a fifth rotary axis = each token's distance from the body's midplane (outline symmetry fit through the midline bones); 14k steps, noise-tuned decoder, same 130 windows and 16-scan whole test as the rhy reference (v9_group_ref)",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "WHOLE": "1",
+    "WHOLE_MODES": "indep",
+    "NWHOLE": "16",
+    "ARMS": "30m:rhyM",
+    "OUT": "v9_arms"
+   }
   }
  ]
 }

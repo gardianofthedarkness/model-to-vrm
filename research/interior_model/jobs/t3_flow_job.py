@@ -47,6 +47,9 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
         shell tokens stay. Not with m (a hidden side's distances would show its shell)
   y = depth axis (plan v9 A11, user 2026-12-10; with r): a fourth rotary axis, each token's depth below the skin
         (body_depth.py, from the body outline only; env DEPTH), so attention can compare depths between tokens
+  M = mirror axis (plan v9 4h, 2026-12-13; with r and y): a fifth rotary axis, each token's unsigned distance from the
+        body's midplane (body_flow.mirror_axis: the outline's own mirror plane, by reflection matching of the skin points), so attention can compare a token
+        with its left-right counterpart. Built for rhy windows (not with e, v, q)
   q = positions in body terms (plan v9 A11): every token's position (input and rotary) is its nearest skin point
         instead of its grid place; skeleton tokens take the nearest token's. Neither y nor q with m, b, c or s; the
         completion test is skipped for them (the hidden side's depth would show its outline)
@@ -186,6 +189,7 @@ def arm_main(arm, sp, out):
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
+    MX = 'M' in flags; assert not MX or (DY and not (SKE or GRP or DQ)), 'M is a rotary axis for rhy windows: needs r and y, not with e, v or q'; MFIT = []
     def add_depth(sc, c):
         """A11: depth below the skin and nearest skin point per token (units of cen); skeleton tokens take the nearest token's"""
         if DEP is None: return sc
@@ -194,6 +198,9 @@ def arm_main(arm, sp, out):
         kn = cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1] if len(sc.skel) else np.zeros(0, np.int64)
         sc.kdep = sc.dep[kn]
         if DQ: sc.pos_b = ft; sc.skel_b = np.c_[ft[kn] * 10.0, sc.skel[:, 4:]].astype(np.float32)
+        if MX:
+            from body_flow import mirror_axis
+            sc.mir, sc.kmir, pl = mirror_axis(sc.cen, ft, sc.skel, segs); MFIT.append((pl[2], float(np.degrees(np.arccos(min(1.0, abs(pl[0][0])))))))
         return sc
     BCO = None
     if BC:
@@ -259,13 +266,15 @@ def arm_main(arm, sp, out):
     if set('ru') & set(flags): log(arm, 'wavelengths from %.2f to %.2f (units of cen)' % RL)
     LZ = (2 * TOKEN_STEP, float(max(s_.dep.max() for s_ in SC))) if DEP is not None else None
     if DY: log(arm, 'depth axis: wavelengths from %.2f to %.2f (units of cen)' % LZ)
+    LM = (2 * TOKEN_STEP, float(max(s_.mir.max() for s_ in SC))) if MX else None
+    if MX: log(arm, 'mirror axis: wavelengths from %.2f to %.2f (units of cen); midplane fit median %.3f, 90%% %.3f (units of cen); tilt from the grid axis median %.1f, max %.1f deg' % (LM + (float(np.median([f for f, _ in MFIT])), float(np.percentile([f for f, _ in MFIT], 90)), float(np.median([a for _, a in MFIT])), float(max(a for _, a in MFIT)))))
     if DQ: q_ = np.concatenate([s_.pos_b - s_.cen for s_ in SC[:50]]); log(arm, 'foot positions: median shift from the grid place %.3f (units of cen)' % float(np.median(np.linalg.norm(q_, axis=1))))
     SKB, SKC, SKR = E('SKETCH_B', 3), E('SKETCH_CONTENT', 'pca'), None
     if SKE:
         import body_sketch as bk
         SKR = bk.Sketcher(SKB, SKC, SC, np.random.default_rng(7)); SKD = [SKR.tokens(sc_) for sc_ in SC]; SKV = {c: SKR.tokens(VS[c]) for c in VS}
         log(arm, 'sketch: %d mm blocks, content %s%s; sketch tokens per scan median %d, max %d' % (16 * SKB, SKC, ' (64 components keep %.3f of the variance)' % SKR.kept if SKC == 'pca' else '', int(np.median([len(k['cen']) for k in SKD])), max(len(k['cen']) for k in SKD)))
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP, group=GRP).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP, group=GRP, maxis=MX, lamm=LM).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -319,7 +328,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, foot=DQ, sketch=SKE, loop=LOOP, group=GRP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, maxis=MX, lamm=LM, foot=DQ, sketch=SKE, loop=LOOP, group=GRP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):

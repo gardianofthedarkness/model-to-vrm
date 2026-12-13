@@ -46,7 +46,7 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False, group=False):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False, group=False, maxis=False, lamm=None):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
@@ -58,6 +58,10 @@ class BodyFlow(nn.Module):
         voxel labels as DBITS sign bits each (b['xt'] noisy, b['tv'] its own time): a 128-wide bottleneck, added to the
         token's input, and a second time embedding. A second head gives the clean detail (s.detail after forward). The
         code output is unchanged. Without b['xt'] the detail is pure noise at time 0 (the code phase).
+        maxis: plan v9 4h / A13 (2026-12-13). With rot and daxis, a fifth rotary axis: each token's unsigned distance
+        from the body's midplane (mirror_axis below; b['imir'], b['smir'], b['kmir']; the source token unturned), so a
+        token and its left-right counterpart share a value; wavelengths from lamm (two token steps to the largest
+        distance in training). The 32 channel pairs are then shared out 8 / 6 / 6 / 6 / 6 over x, y, z, depth, mirror.
         daxis: plan v9 A11 (user, 2026-12-10). With rot, a fourth rotary axis: each token's depth below the skin
         (b['idep'], b['sdep'], b['kdep']; the source token unturned), wavelengths from lamz (two token steps to the
         deepest point). The head's channel pairs are shared out evenly over x, y, z and depth.
@@ -76,14 +80,14 @@ class BodyFlow(nn.Module):
         positions) into one token per group. After the core, each token reads back sum_g A_ig z_g plus a skip of its
         own state (projection, identity at the start). Shell, skeleton and source tokens are never grouped. Needs rot
         and daxis (b['edges'], from batch). s.gstats: per stage and window (units, hard count, soft count)."""
-        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot
+        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot; s.maxis = maxis and s.daxis
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
         s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
         if fine: s.fpos.copy_(nn.functional.normalize(s.fpos, dim=0) * waves(lam, 32))              # same random directions, wavelengths from two token steps to the longest scan
         if rot:
-            P = 32; n = [P // 4] * 4 if daxis else [P - 2 * (P // 3), P // 3, P // 3]                  # channel pairs of a 64-channel head, shared out over x, y, z (and depth)
-            s.register_buffer('rax', torch.cat([torch.full((k,), a) for a, k in enumerate(n)])); s.register_buffer('rw', torch.cat([waves(lamz if a == 3 else lam, k) for a, k in enumerate(n)]))
+            P = 32; n = [P - 4 * (P // 5)] + [P // 5] * 4 if s.maxis else [P // 4] * 4 if daxis else [P - 2 * (P // 3), P // 3, P // 3]                  # channel pairs of a 64-channel head, shared out over x, y, z (and depth)
+            s.register_buffer('rax', torch.cat([torch.full((k,), a) for a, k in enumerate(n)])); s.register_buffer('rw', torch.cat([waves(lamm if a == 4 else lamz if a == 3 else lam, k) for a, k in enumerate(n)]))
             s.qk = nn.Parameter(torch.full((layers, d // 64), 8.0))                                   # sqrt(64): the spread of plain attention's scores at the start
         s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
         s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
@@ -131,6 +135,7 @@ class BodyFlow(nn.Module):
         if s.rot:                                                                                    # interior and shell at their positions, a skeleton token at its segment's origin, the source token unturned
             rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1)
             if s.daxis: rp = torch.cat([rp, torch.cat([b['idep'], b['sdep'], b['kdep'], torch.zeros_like(b['idep'][:, :1])], 1)[..., None]], -1)
+            if s.maxis: rp = torch.cat([rp, torch.cat([b['imir'], b['smir'], b['kmir'], torch.zeros_like(b['imir'][:, :1])], 1)[..., None]], -1)
             ang = s.angles(rp)
         if s.group:
             s.gstats = []; o = s.grun(h, pad, rp, b['mask_i'].sum(1).tolist(), b['edges'])
@@ -282,11 +287,37 @@ def window(sc, W, rng, centre=None):
     sh = np.flatnonzero(sc.shell & (d <= r))
     return order, sh, c
 
+def mirror_axis(cen, skin, skel, segs):
+    """plan v9 4h: unsigned distance from the body's midplane per token and per skeleton token (units of cen), with the
+    plane (normal, offset) and its fit. The plane is the body outline's own mirror plane, found by reflection matching
+    (iterative closest point on the reflected skin points; skin = the tokens' nearest skin points from body_depth.py,
+    on the 4 mm outline, so the plane is not tied to the 16 mm token grid): start from the grid's left-right axis (x of
+    the RAS scan grid, also of a character brought to it) through the skin's centroid; reflect every skin point, pair it
+    with the nearest skin point, keep the closer half of the pairs (one-sided parts such as a raised arm or a cut edge fall
+    out), and refit: normal = main direction of the pairs' differences, through the mean of their midpoints. Repeated
+    until the plane stops moving. That gives the direction. The plane is then put through the median of the midline
+    segments' origins (head, neck, thorax, lumbar, pelvis: their centres lie on the midline) when the scan has any,
+    else it stays at the outline's own offset. The bone frames' axes are not used: a cut bone's frame falls back to
+    its principal axes and can point anywhere. Checked on 57 held-out scans against the left/right structure pairs
+    (a13_midplane.py): off by 3.5 mm in the median, 10 mm at 90%, 19 mm at worst. fit = median distance of the kept pairs after reflection (units of cen)."""
+    from scipy.spatial import cKDTree
+    P = np.unique(np.round(skin.astype(np.float64), 4), axis=0); T = cKDTree(P); n = np.array([1.0, 0.0, 0.0]); off = float(P.mean(0) @ n); fit = 0.0
+    for _ in range(100):
+        Q = P - 2 * (P @ n - off)[:, None] * n; d, j = T.query(Q); keep = d <= np.median(d); fit = float(np.median(d[keep]))
+        D = P[j[keep]] - P[keep]; M = (P[j[keep]] + P[keep]) / 2                              # long differences (pairs across the body) weigh most in the direction
+        n2 = np.linalg.svd(D, full_matrices=False)[2][0]; n2 = n2 * np.sign(n2 @ n); off2 = float(np.mean(M @ n2))
+        done = np.degrees(np.arccos(min(1.0, float(n2 @ n)))) < 1e-3 and abs(off2 - off) < 1e-5; n, off = n2, off2
+        if done: break
+    o = skel[:, 1:4] / 10.0 if len(skel) else np.zeros((0, 3))
+    ax = [i for i, r in enumerate(skel) if segs[int(r[0])] in ('head', 'neck', 'thorax', 'lumbar', 'pelvis')]
+    if ax: off = float(np.median(o[ax] @ n))                                             # the plane goes through the midline bones when the scan has any
+    return np.abs(cen @ n - off).astype(np.float32), np.abs(o @ n - off).astype(np.float32), (n, off, fit)
+
 def batch(items, dev):
     """items: list of (scan, interior idx, shell idx, centre, z0, t) -> padded tensors"""
     B = len(items); N = max(len(i[1]) for i in items); M = max(max(len(i[2]) for i in items), 1); K = max(max(len(i[0].skel) for i in items), 1)
     C = items[0][0].z1.shape[1]
-    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), idep=(B, N), sdep=(B, M), kdep=(B, K), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
+    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), idep=(B, N), sdep=(B, M), kdep=(B, K), imir=(B, N), smir=(B, M), kmir=(B, K), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
     for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
     for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K), isk=(B, N), sisk=(B, M)).items(): out[k] = np.zeros(s, bool)
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):
@@ -300,6 +331,9 @@ def batch(items, dev):
         if getattr(sc, 'dep', None) is not None:                                            # plan v9 A11: depth below the skin, units of cen
             out['idep'][b, :n] = sc.dep[ii]; out['sdep'][b, :m] = sc.dep[ss]
             if k: out['kdep'][b, :k] = sc.kdep
+        if getattr(sc, 'mir', None) is not None:                                            # plan v9 4h: distance from the midplane, units of cen
+            out['imir'][b, :n] = sc.mir[ii]; out['smir'][b, :m] = sc.mir[ss]
+            if k: out['kmir'][b, :k] = sc.kmir
         if getattr(sc, 'isk', None) is not None: out['isk'][b, :n] = sc.isk[ii]; out['sisk'][b, :m] = sc.isk[ss]   # plan v9 4c: sketch tokens
         out['src'][b] = sc.src; out['age'][b] = sc.age; out['sex'][b] = sc.sex
     for b in range(B):                                                                   # padding positions of the segment ids
