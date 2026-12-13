@@ -1055,6 +1055,31 @@ decoder). Colab L4, started 2026-12-13. Local smoke (6 scans, 4 steps) ran end t
 not wholly below zero) and either Dice is higher (interval above zero) or pieces fall by at least the amount rotary
 itself gave (a seventh). Paired structures (kidneys, lungs, femurs, left/right muscles) are reported apart.
 
+*Result (2026-12-13, 114 min on the L4, `v9_arms/30m_rhyM`, score `a13_score.py`): gate failed, flag `M` not adopted.*
+Paired against `rhy`, differences `rhyM` minus `rhy` with bootstrap 95% intervals:
+
+| measure | `rhy` | `rhyM` | difference |
+|---|---|---|---|
+| Dice, 130 windows | 0.544 | 0.542 | -0.003 (-0.005 to -0.000) |
+| pieces per window | 1564 | 1564 | -0.6 (-15 to +14) |
+| token-set accuracy | 0.681 | 0.681 | -0.000 (-0.003 to +0.002) |
+| whole-body Dice, 16 scans | 0.590 | 0.581 | -0.009 (-0.020 to +0.002) |
+| held-out loss | 0.4355 | 0.4372 | |
+
+Left/right structures as a group: -0.001 (-0.005 to +0.002); the rest: -0.004 (-0.007 to -0.001). By family, only the
+humerus bone gained (+0.021, +0.006 to +0.037) and the femur bone lost (-0.013, -0.019 to -0.007); kidneys -0.015
+(-0.030 to 0.000). Reading: the free check's G1 was the honest one. Given grid and depth, the distance from the
+midplane is information the model already has (the midplane is nearly a grid plane: tilt median 0.1 deg), and the
+pairs taken from y, z and depth cost slightly more than the fifth axis returned. The free check's passed gates (G2, G3)
+measured that mirror partners are alike, not that the model fails to use it. Not carried into the next retrain.
+
+*Arm pose in the data (`a14_armpose.py`, 2026-12-13, user's suspicion for the elf's arms).* Of 1,226 cached scans, 234
+hold most of an upper arm (20 cm or more of humerus bone or muscle). Shoulder-to-elbow direction from the trunk's
+downward axis: raised or overhead (over 120 deg) in 188 scans, at the side (under 30 deg) in 46, within 15 deg of a
+T-pose in 18 at most. A T-pose arm is close to unseen. Candidate routes, none run: pose the character's arms to the data
+with its rig, generate, carry the interior back (no training); bone-cylinder rotary axes (along, out from, around the
+nearest bone); limb tokens resampled in the bone's cylinder (new limb autoencoder and a generator retrain).
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
