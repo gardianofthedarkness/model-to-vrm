@@ -1415,6 +1415,19 @@ about 5.1 h, about 65 units).** Run `v9_long`, weights and full results in the p
 - Earlier 30M `rhye` best was 0.574 on a different window set, so the size+length gain is not measured on equal
   terms; a 30M arm scored on the same 130 windows would settle it (cheap, on an L4).
 
+**Rikka through the long-run generator (2026-12-13, user's ask: how it carries over to anime figures).** Queue step
+`v9_rikka`, Colab L4, 9.4 min; input `rikka_body/` (elf_body.py on her original-pose figure: bones from her 16 atlas
+slice fits by atlas_warp.py, size 1.527 m per mesh unit from the robust leg fit because her shoes spoil the foot
+measures, 1.50 m tall in shoes, 48 litres with hair and clothes, 15,444 tokens, no neck segment found); result
+`rikka_body/gen_v9_300m_60k_indep_s0.npz`, 9 windows, 999 pieces after the rule (4,026 raw).
+- Carries over: skull and brain, and the trunk organs in the right places and order (lungs, heart, liver, gut;
+  spleen 135 ml, kidneys 133 / 71 ml, pancreas 42 ml, which the elf lacked).
+- Does not: no spine, pelvis or upper femurs to speak of, ribs in fragments, lungs 1.1 l (left 0.2 l), brain 2.9 l,
+  the crossed lower legs fused into one bone mass, fat filling cardigan, skirt and hair.
+- Reading: the elf's thin dress left her outline close to a body; Rikka's thick cardigan and skirt hide the trunk and
+  hips, and the generator takes cloth for body. The gap is the covered shell (cloth-sim augmentation, plan v8 14.14)
+  and poses outside the scans, not anime proportions as such.
+
 ### Which findings carry forward
 
 | finding | used by |
