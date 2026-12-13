@@ -1080,6 +1080,26 @@ T-pose in 18 at most. A T-pose arm is close to unseen. Candidate routes, none ru
 with its rig, generate, carry the interior back (no training); bone-cylinder rotary axes (along, out from, around the
 nearest bone); limb tokens resampled in the bone's cylinder (new limb autoencoder and a generator retrain).
 
+*Arms-at-the-side elf test (2026-12-13, queue step `v9_elf_side`, 13 min on an L4; files under `v9_elf_side/` in the
+private repo).* Her mesh and fitted atlas were posed with her AccuRIG skin weights (one rigid turn per arm about its
+shoulder, linear blend; weights at any point from its 8 nearest skin points) to 16.7 deg from straight down, the median
+of the scans' at-the-side group. The same 300M 60k model generated the interior; each T-pose body voxel then looked up
+the posed volume where the pose sends it (3.2% of the moved voxels land outside the posed body). Inside her arms
+(skin weight of an arm over a half, 7.6 litres), old T-pose generation against the carried-back one:
+
+| unit | T-pose: ml / pieces / share in largest piece | at the side, carried back |
+|---|---|---|
+| bone humerus left | 241 / 20 / 21% | 177 / 1 / 100% |
+| bone humerus right | 192 / 22 / 35% | 250 / 7 / 69% |
+| muscle humerus left | 1307 / 17 / 100% | 903 / 3 / 100% |
+| muscle humerus right | 974 / 6 / 85% | 901 / 3 / 100% |
+| breast in the arm | 587 | none |
+| femur bone and muscle in the arm | none | 279 (hands hanging beside the thighs) |
+
+In the render the arm bones run unbroken from shoulder to wrist where they were scattered blobs. Pose is confirmed as
+the main cause of the elf's arm failure; the remaining errors are the hands (blobs, partly labelled as thigh) and the
+blend at the shoulder. This is the no-training version of bone-cylinder tokenization.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
