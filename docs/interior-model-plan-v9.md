@@ -1109,7 +1109,7 @@ the two groups; 16 mm majority labels are too coarse for the radial coordinate; 
 A sound version needs a humerus-only axis from voxel labels and arms matched for field of view. The a14 pose counts
 use the same unit ("20 cm of arm bones", not of humerus); the angles stand.
 
-## 4i. Direction-aware positions and turned limbs (2026-12-13, user's direction; first test done)
+## 4i. Direction-aware positions and turned limbs (2026-12-13, user's direction; two tests done)
 
 The user's point: posing the input to match the scans is not the route. The model must fill poses it has not seen,
 so the encoding has to know how a limb lies ("cylindric direction"). Build, with the autoencoder frozen:
@@ -1212,6 +1212,53 @@ Second test (queue steps `v9_turn2_prep`, `v9_turn2`): as the first, with the he
 around left-right, so a held-out direction is far from every training direction; arms `30m:rhyT30` (control) and
 `30m:rhyQT30`. Same rule: `Q` goes into the next retrain if it fills the held-out directions clearly better at no
 cost on the untouched scans. Files of the first test: `v9_turn/` in the private repository.
+
+**Result of the second test (2026-12-13; `v9_turn2`, L4, 175 min, exit 0, commit 617f6bb).** Data: 264 training
+copies from 37 arm scans (none inside the 60 degree region; 3 scans left out whose own arm lies in it), 156 test
+copies from 13 held-out scans plus the 2 validation arm scans, half inside the region. Paired difference `Q` minus
+control, bootstrap over scans, 95% interval (`score_turn.py` in the private repository, checked against the first
+test's numbers).
+
+| turned arm crops | control | `Q` | difference |
+|---|---|---|---|
+| arm units, inside the held-out region (autoencoder 0.97) | 0.621 | 0.666 | +0.045 [+0.032, +0.059] |
+| arm units, outside | 0.634 | 0.665 | +0.031 [+0.019, +0.044] |
+| all units, inside | 0.432 | 0.451 | +0.019 [+0.012, +0.025] |
+| all units, outside | 0.441 | 0.454 | +0.014 [+0.007, +0.019] |
+| pieces, inside (truth 114) | 1116 | 1181 | +65 [+44, +84] |
+| pieces, outside (truth 117) | 1116 | 1193 | +77 [+54, +105] |
+
+| untouched validation windows (all units) | control | `Q` | difference |
+|---|---|---|---|
+| all (130 windows, 57 scans) | 0.534 | 0.529 | -0.005 [-0.011, +0.001] |
+| head | 0.583 | 0.557 | -0.027 [-0.039, -0.014] |
+| thorax | 0.475 | 0.462 | -0.012 [-0.019, -0.006] |
+| lumbar | 0.508 | 0.516 | +0.009 [-0.004, +0.020] |
+| pelvis | 0.592 | 0.594 | +0.001 [-0.012, +0.011] |
+| femur | 0.602 | 0.608 | +0.006 [-0.006, +0.017] |
+
+By unit group in the untouched windows: arm -0.062 [-0.088, -0.040], neck -0.044 [-0.065, -0.025], girdle -0.031
+[-0.060, -0.001], head -0.005, leg -0.003, other -0.001 (last three within noise). Validation loss 0.4432 against
+0.4494.
+
+Reading.
+
+- `Q` against `D`: the gain on the turned arm crops is the same (+0.045 against +0.041 inside, +0.031 against +0.027
+  outside). The cost on the untouched windows is about halved overall (-0.005, now within noise, against -0.013) and
+  on the thorax (-0.012 against -0.021); head (-0.027 against -0.032) and the arm units of scans in their own pose
+  (-0.062 against -0.064) are not repaired. One orientation per body removed the part of the cost that came from the
+  segment borders, not the rest.
+- The rule is not met: clearly better on the turned crops, but at a cost on head, thorax, neck and on real arms in
+  their own pose. `Q` is not adopted.
+- The held-out region is not harder for the control, at 60 degrees as at 30 (inside minus outside -0.013). A model
+  with plain rotary positions, trained on turned arm crops, fills a direction it has never seen about as well as one
+  it has. So on this test there is no unseen-direction gap for a direction signal to close, and the gain of `D` and
+  `Q` is a general gain on turned crops (inside and outside alike), not a gain in the unseen directions.
+- What the test does not cover: the crops are arms cut free (3 tokens of margin), with no body around them. The
+  elf's failure is an arm in an unseen direction attached to a whole body. The test as built cannot show that case.
+
+Open after this test: whether training with turned arm crops alone (the control arm, no direction signal) already
+changes the elf's arms. Both checkpoints are kept (`v9_turn2/*/flow.pt`).
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
