@@ -53,6 +53,10 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   D = direction-aware positions (plan v9 4i, user 2026-12-13; with r): the rotary x, y, z of a token are its offset
         turned into its own bone segment's frame, and every token is given its segment's axes on the grid
         (body_flow.BodyFlow bframe). Built for plain windows (r, h, y)
+  Q = D with one body orientation per segment (plan v9 4i, second test): each segment's axes are taken against its
+        axes in the template body (body_turn.canon_axes), so a body in the usual pose has one orientation for all its
+        tokens and positions do not jump between segments; segments whose frame depends on what the scan shows
+        (data/frame_flags_v1.json) take their neighbour's. Same model as D
   T<N> = turned limbs (plan v9 4i; env TURN: the folder from turn_prep_job.py): N% of the windows are drawn from arm
         crops of the training scans turned to random directions outside the held-out cone (body_turn.py); training
         scans whose own arm lies in the cone, and the arm scans held out for the test (index.json: held), are left out. The final evaluation then also samples the validation
@@ -196,7 +200,7 @@ def arm_main(arm, sp, out):
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
-    BF = 'D' in flags; TS = int(re.search(r'T(\d+)', flags).group(1)) / 100 if re.search(r'T(\d+)', flags) else 0.0; TURN = sp.get('turn')
+    BQ = 'Q' in flags; BF = 'D' in flags or BQ; TS = int(re.search(r'T(\d+)', flags).group(1)) / 100 if re.search(r'T(\d+)', flags) else 0.0; TURN = sp.get('turn')
     assert not BF or ('r' in flags and not (SKE or GRP or DQ or BC or MK or 's' in flags)), 'D turns the rotary positions of plain windows: needs r, not with e, v, q, b, m or s'
     assert not TS or (TURN and not (SKE or GRP or DQ or BC or MK or LF or AL or DL or CS or HS or 's' in flags or 'w' in flags)), 'T draws plain windows from turned crops: needs TURN, plain windows only'
     MX = 'M' in flags; assert not MX or (DY and not (SKE or GRP or DQ)), 'M is a rotary axis for rhy windows: needs r and y, not with e, v or q'; MFIT = []
@@ -213,6 +217,9 @@ def arm_main(arm, sp, out):
             sc.mir, sc.kmir, pl = mirror_axis(sc.cen, ft, sc.skel, segs); MFIT.append((pl[2], float(np.degrees(np.arccos(min(1.0, abs(pl[0][0])))))))
         return sc
     BCO = None
+    if BQ:
+        dd = lambda f: next(p for p in (os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', f), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', f), os.path.join(os.environ.get('CODE_DIR', '.'), 'data', f)) if os.path.exists(p))
+        FTPL = json.load(open(dd('body_template_v1.json'))); FFLG = json.load(open(dd('frame_flags_v1.json')))
     if BC:
         from body_coords import BodyCoords
         BCO = BodyCoords(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json') if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'body_template_v1.json')) else os.path.join(os.environ.get('CODE_DIR', '.'), 'data', 'body_template_v1.json'))
@@ -240,7 +247,11 @@ def arm_main(arm, sp, out):
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
         if LF: sc.det = det_of(c, z)
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
-        return add_depth(with_body(fit_feat(sc)), c)
+        return add_depth(with_body(fit_feat(canon(sc, c))), c)
+    def canon(sc, c, R=None):
+        """flag Q: canonical axes per token and per skeleton row (body_turn.token_axes) in place of the segment frames"""
+        if BQ: import body_turn; sc.tax, sc.kax = body_turn.token_axes(sc.seg, sc.skel, segs, FTPL, FFLG['weak'].get(c, ()), np.array(FFLG['fallback']) if R is None else np.array(FFLG['fallback']) @ R.T)   # R: a turned crop's turn
+        return sc
     def fit_feat(sc):
         if HINT and sc.feat.shape[1] == 65: sc.feat = np.c_[sc.feat, np.zeros(len(sc.feat), np.float32)]
         if not HINT and sc.feat.shape[1] == 66: sc.feat = np.ascontiguousarray(sc.feat[:, :65])
@@ -264,7 +275,7 @@ def arm_main(arm, sp, out):
         if DEP is not None:
             from scipy.spatial import cKDTree
             sc.dep = z['dep'].astype(np.float32); sc.kdep = sc.dep[cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1]] if len(sc.skel) else np.zeros(0, np.float32)
-        return fit_feat(sc)
+        return fit_feat(canon(sc, c, z['R'].astype(np.float64)))
     TC = [load_turn(n) for n, v in sorted(TIX['copies'].items()) if v['split'] == 'train' and not v['cone']] if TS else []
     TV = {n: v for n, v in sorted(TIX['copies'].items()) if v['split'] == 'val'} if TURN else {}
     if TURN: log(arm, 'turned arm crops: train %d (share of windows %.2f), validation %d in the cone, %d outside' % (len(TC), TS, sum(v['cone'] for v in TV.values()), sum(not v['cone'] for v in TV.values())))
@@ -769,7 +780,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'body_sketch.py', 'body_turn.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'body_sketch.py', 'body_turn.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json', 'data/frame_flags_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):

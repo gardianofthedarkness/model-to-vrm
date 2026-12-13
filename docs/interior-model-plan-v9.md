@@ -1186,10 +1186,32 @@ scans is arm units -0.064, girdle -0.041, neck -0.037, head -0.029, legs +0.005.
 scan to scan `D` is free; where it is rebuilt from the bone (the turned arms) it helps; where it points anywhere it
 hurts. This is a correlation over six parts, not a controlled test.
 
-Next, cheap: frames from anatomy instead of principal axes for every segment (as `body_turn.arm_frames` does for
-arms: long axis from the neighbouring segments, side axis from left-right pairs), then the same two arms again
-(about 8 units). The test set gets a wider held-out region as well (all directions within 60 degrees of left-right),
-so that "unseen" is far from every training direction. Files: `v9_turn/` in the private repository.
+**Correction and second test (2026-12-13, user go).** Looking closer before rebuilding, two statements above were
+wrong and one cause was missed.
+
+- The stored arm frames are good. On 70 real arms the stored long axis lies 3 degrees (median) from the arm's own
+  direction, 91% within 30 degrees, 9% the wrong way round. The earlier "a quarter within 30 degrees" was counted on
+  the chest-wall pieces first mistaken for arms. The large spread of humerus frames is real pose (arms up or down).
+- The frames are not plain principal axes (`body_frames.py`: joints, vertebra lines, a body left-right). What is
+  unreliable is a frame built from a bone the scan cuts: median spread around the usual lying orientation 39 degrees
+  for a thorax built from cut vertebrae against 7 for a whole one, 43 against 13 for a cut head, 21 against 5 for the
+  lumbar spine. 494 of 1,226 scans hold such a segment.
+- Missed: `D` turns each token's offset into its own segment's frame, with a hard switch at the segment border. Two
+  neighbouring tokens in different segments then sit in unrelated coordinates wherever the two frames differ, and at
+  the shoulder they differ by the arm's pose (155 degrees typical between arm and chest).
+
+The fix (flag `Q`, `body_turn.canon_axes`): each segment's axes are taken against that segment's axes in the template
+body (`body_coords`, the median pose), Q = T^T A. A body in the usual pose has one Q for all its segments, so
+positions do not jump at segment borders; a limb turned away is turned back to the template's. A view-dependent
+segment (`data/frame_flags_v1.json`, from the frame records' own "partial" and "cut" marks) takes the Q of the
+nearest sound segment along the bone tree, else the usual lying orientation. Median spread of Q after the repair
+(before): head 8 (29), thorax 7.5 (10; 90th percentile 28 against 48), neck 10 (15), lumbar 6 (7), pelvis 6. Model
+and inputs are otherwise those of `D`.
+
+Second test (queue steps `v9_turn2_prep`, `v9_turn2`): as the first, with the held-out region widened to 60 degrees
+around left-right, so a held-out direction is far from every training direction; arms `30m:rhyT30` (control) and
+`30m:rhyQT30`. Same rule: `Q` goes into the next retrain if it fills the held-out directions clearly better at no
+cost on the untouched scans. Files of the first test: `v9_turn/` in the private repository.
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 

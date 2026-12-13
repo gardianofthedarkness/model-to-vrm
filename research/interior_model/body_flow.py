@@ -342,7 +342,7 @@ def batch(items, dev):
         if tx is not None:                                                                  # plan v9 4i: positions in each token's segment frame, and the frame itself
             out['rpos'][b, :n] = np.einsum('nij,nj->ni', tx[ii], sc.cen[ii] - c); out['srpos'][b, :m] = np.einsum('nij,nj->ni', tx[ss], sc.cen[ss] - c)
             out['iax'][b, :n] = tx[ii].reshape(n, 9); out['sax'][b, :m] = tx[ss].reshape(m, 9)
-            if k: out['krpos'][b, :k] = np.einsum('kij,kj->ki', sc.skel[:, 4:13].reshape(k, 3, 3), sc.skel[:, 1:4] / 10.0 - c)
+            if k: out['krpos'][b, :k] = np.einsum('kij,kj->ki', sc.kax if getattr(sc, 'kax', None) is not None else sc.skel[:, 4:13].reshape(k, 3, 3), sc.skel[:, 1:4] / 10.0 - c)   # kax: canonical axes (flag Q)
         if getattr(sc, 'dep', None) is not None:                                            # plan v9 A11: depth below the skin, units of cen
             out['idep'][b, :n] = sc.dep[ii]; out['sdep'][b, :m] = sc.dep[ss]
             if k: out['kdep'][b, :k] = sc.kdep

@@ -64,15 +64,15 @@ def arm_frames(z, segs, I):
     idx = z['idx'].astype(np.int64); cen = (idx * F + (F - 1) / 2.0) * MM; skel = z['skel'].astype(np.float32).copy(); segpos = z['segpos'].astype(np.float32).copy()
     seg = z['seg']
     for side, ii, d, ln in arms(z, segs, I):
-        ref = np.array([0.0, 1.0, 0.0]) if in_cone(d) else np.array([1.0, 0.0, 0.0])
+        ref = np.array([0.0, 1.0, 0.0]) if abs(d[0]) > abs(d[1]) and abs(d[0]) > abs(d[2]) else np.array([1.0, 0.0, 0.0])   # left-right, unless the arm itself runs mostly left-right
         e1 = ref - (ref @ d) * d; e1 /= np.linalg.norm(e1); A = np.stack([e1, np.cross(d, e1), d])
         for r in skel:
             if segs[int(r[0])] == 'humerus_' + side: k = seg == int(r[0]); r[4:13] = A.ravel(); segpos[k] = (cen[k] - r[1:4] * 10.0) @ A.T / 10.0
     return skel, segpos
 
 
-def in_cone(d):
-    return abs(float(d[0])) >= np.cos(np.radians(CONE_DEG))
+def in_cone(d, deg=None):
+    return abs(float(d[0])) >= np.cos(np.radians(CONE_DEG if deg is None else deg))
 
 
 def random_turn(rng):
@@ -80,11 +80,11 @@ def random_turn(rng):
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-def draw_turn(rng, d, cone):
+def draw_turn(rng, d, cone, deg=None):
     """a uniform random rotation whose turned arm direction is inside (cone=True) or outside the held-out cone"""
     while True:
         R = random_turn(rng)
-        if in_cone(R @ d) == cone: return R
+        if in_cone(R @ d, deg) == cone: return R
 
 
 def turned(z, ii, R, segs, I):
@@ -124,3 +124,80 @@ def turned(z, ii, R, segs, I):
     dep, foot = outline_depth(body[::2, ::2, ::2], tok)
     return dict(nodes=P, idx=tok.astype(np.int16), feat=feat.astype(np.float16), shell=shell, seg=seg, segpos=segpos.astype(np.float16), skel=skel.astype(np.float32),
                 dep=dep.astype(np.float16), foot=foot.astype(np.float16), R=R.astype(np.float32), lo=lo.astype(np.int32), hi=hi.astype(np.int32))
+
+
+# ---- plan v9 4i, second test: one body orientation per segment (canonical axes) ----
+from body_coords import PARENT
+NEIGH = {}
+for _b, _a in PARENT.items(): NEIGH.setdefault(_a, []).append(_b); NEIGH.setdefault(_b, []).append(_a)
+
+
+def view_dependent(e):
+    """segments of one b0 frames record (body_frames.py) whose frame depends on what the scan happens to show: a spine
+    segment built from vertebrae the scan cuts (partial), a head whose skull is cut. Over 1,226 scans their frames
+    spread 21 to 43 degrees (median) around the usual lying orientation, against 5 to 13 for whole ones."""
+    out = []
+    for k, v in e.get('segments', {}).items():
+        if v.get('partial') or (k == 'head' and v.get('cut')): out.append(k)
+    return sorted(out)
+
+
+def canon_axes(skel, segs, template, weak=(), fallback=None):
+    """{segment name: Q}, Q = T^T A: the rotation taking grid offsets into the template body's axes through that
+    segment (A: its frame, rows = axes in the grid; T: its frame in the template body, body_coords). A body lying in
+    the template's pose has one Q for every segment, so positions do not jump between segments; a limb turned away
+    from the template's pose is turned back. A weak segment (view_dependent) takes the Q of the nearest sound segment
+    along the bone tree; with none, the fallback (the usual lying orientation). Also returns the Q for tokens without
+    a segment: the sound trunk segment nearest the pelvis, else the fallback."""
+    T = {k: np.array(v['axes'], np.float64) for k, v in template['template'].items()}; fb = np.eye(3) if fallback is None else np.asarray(fallback, np.float64)
+    A = {segs[int(r[0])]: r[4:13].reshape(3, 3).astype(np.float64) for r in skel}
+    Q = {k: T[k].T @ a for k, a in A.items() if k in T and k not in weak}; out = dict(Q)
+    def nearest(k):
+        seen, layer = {k}, [k]
+        while layer:
+            nxt = []
+            for a in layer:
+                for b in NEIGH.get(a, []):
+                    if b in seen: continue
+                    if b in Q: return Q[b]
+                    seen.add(b); nxt.append(b)
+            layer = nxt
+        return fb
+    for k in A:
+        if k not in out: out[k] = nearest(k)
+    root = next((Q[k] for k in ('pelvis', 'lumbar', 'thorax', 'neck', 'head') if k in Q), fb)
+    return out, root
+
+
+def token_axes(seg, skel, segs, template, weak=(), fallback=None):
+    """per token (n, 3, 3) and per skeleton row (k, 3, 3) canonical axes"""
+    Q, root = canon_axes(skel, segs, template, weak, fallback); tax = np.tile(root.astype(np.float32), (len(seg), 1, 1))
+    kax = np.zeros((len(skel), 3, 3), np.float32)
+    for j, r in enumerate(skel): tax[seg == int(r[0])] = Q[segs[int(r[0])]]; kax[j] = Q[segs[int(r[0])]]
+    return tax, kax
+
+
+def frame_flags(b0_json, cdir, template, train):
+    """data/frame_flags_v1.json: per scan its view-dependent segments, and the fallback orientation (mean Q of the
+    sound pelvis, lumbar and thorax frames of the training scans); with the spread of Q per segment before and after"""
+    import json, os
+    from body_coords import orth
+    B = json.load(open(b0_json)); I = json.load(open(os.path.join(cdir, 'index.json'))); segs = I['segments']; tpl = json.load(open(template)) if isinstance(template, str) else template
+    weak = {c: view_dependent(e) for c, e in B.items() if view_dependent(e)}; sk = {}
+    for c in I['scans']:
+        with np.load(os.path.join(cdir, c + '.npz')) as z: sk[c] = z['skel']
+    qs = [q for c in train if c in sk for k, q in canon_axes(sk[c], segs, tpl, weak.get(c, ()))[0].items() if k in ('pelvis', 'lumbar', 'thorax') and k not in weak.get(c, ())]
+    fb = orth(np.mean(qs, 0)); ang = lambda R: float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))); sp = {}
+    for tag, wk in (('before', {}), ('after', weak)):
+        d = {}
+        for c, s_ in sk.items():
+            for k, q in canon_axes(s_, segs, tpl, wk.get(c, ()), fb)[0].items(): d.setdefault(k.replace('_left', '').replace('_right', ''), []).append(ang(q @ fb.T))
+        sp[tag] = {k: [round(float(np.median(v)), 1), round(float(np.percentile(v, 90)), 1), len(v)] for k, v in sorted(d.items())}
+    return dict(note='plan v9 4i: view-dependent segment frames (body_turn.view_dependent) and the usual lying orientation', weak=weak, fallback=fb.round(6).tolist(),
+                spread_deg_median_p90_n=sp, scans=len(sk), train=len(qs))
+
+
+if __name__ == '__main__':
+    import sys, json
+    b0, cdir, tpl, split, out = sys.argv[1:6]; tr = json.load(open(split))['train']
+    J = frame_flags(b0, cdir, tpl, tr); json.dump(J, open(out, 'w')); print(json.dumps(J['spread_deg_median_p90_n'], indent=1)); print('weak scans', len(J['weak']), 'fallback', J['fallback'])

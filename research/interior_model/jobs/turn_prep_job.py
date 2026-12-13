@@ -14,7 +14,7 @@ also nodes and grid (for decoding and scoring). <OUT>/index.json: copies {name: 
 direction), cm, split}, natural_cone (training scans whose own arm lies in the cone), counts, and the encoder check
 (an unturned scan encoded again against its stored codes).
 env: COMMIT, CACHE (body_units_v1), CODES (codes_t2u), AE (t2u_ae_nz/8_set_rk8n/ae.pt), OUT (turn_v1), KTRAIN, KVAL,
-PAR (processes), HOLD, ONLY (comma list of scans: smoke), NSCAN (first N scans of each split: smoke), LOCAL / LOCAL_CODES / AE as paths (local run, no upload).
+PAR (processes), CONE (held-out half-angle in degrees, 30), HOLD, ONLY (comma list of scans: smoke), NSCAN (first N scans of each split: smoke), LOCAL / LOCAL_CODES / AE as paths (local run, no upload).
 args: <repo>"""
 import os, sys, json, time, urllib.request, numpy as np
 from concurrent.futures import ProcessPoolExecutor
@@ -25,6 +25,7 @@ G = {}
 
 def _init(cdir, code_dir, out):
     sys.path.insert(0, code_dir); import body_turn as bt
+    bt.CONE_DEG = float(os.environ.get('CONE', bt.CONE_DEG))                               # CONE: half-angle of the held-out region (second test: 60)
     I = json.load(open(os.path.join(cdir, 'index.json'))); G.update(bt=bt, cdir=cdir, I=I, out=out)
 
 def _one(a):
@@ -49,7 +50,7 @@ if __name__ == '__main__':
     CACHE, CODES, OUT = E('CACHE', 'body_units_v1'), E('CODES', 'codes_t2u'), E('OUT', 'turn_v1'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/jobs', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_turn.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py'): urllib.request.urlretrieve(raw + f, 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_turn.py', 'body_coords.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py'): urllib.request.urlretrieve(raw + f, 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     CD = os.environ['CODE_DIR']; sys.path[:0] = [CD, os.path.join(CD, 'jobs')]
     import torch
@@ -98,6 +99,7 @@ if __name__ == '__main__':
         np.savez_compressed(f + '.tmp.npz', **T); os.replace(f + '.tmp.npz', f); os.remove(f + '.cpu.npz')
         if i % 200 == 0: log('encoded', i, 'of', len(copies), n, 'tokens', len(T['idx']))
     import body_turn as bt
+    bt.CONE_DEG = float(os.environ.get('CONE', bt.CONE_DEG))
     json.dump(dict(copies=copies, natural_cone=sorted(nat), held=held, arm_scans_train=armed, cone_deg=bt.CONE_DEG, min_cm=bt.MIN_CM, margin_tokens=bt.MARGIN, encoder_check=check, autoencoder=E('AE', 't2u_ae_nz/8_set_rk8n/ae.pt'),
                    tokens_train=int(sum(len(np.load(os.path.join(OUT, n + '.npz'))['idx']) for n, v in copies.items() if v['split'] == 'train'))), open(os.path.join(OUT, 'index.json'), 'w'), indent=1)
     if repo and not LOCAL:

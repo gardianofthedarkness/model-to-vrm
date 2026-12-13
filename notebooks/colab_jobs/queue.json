@@ -795,6 +795,49 @@
     "ARMS": "30m:rhyT30,30m:rhyDT30",
     "OUT": "v9_turn"
    }
+  },
+  {
+   "id": "v9_turn2_prep",
+   "note": "plan v9 4i second test (user go 2026-12-13): as v9_turn_prep with the held-out region widened to 60 deg around left-right, so a held-out direction is far from every training direction",
+   "job": "turn_prep_job.py",
+   "min_gb": 12,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "OUT": "turn_v2",
+    "KTRAIN": "4",
+    "KVAL": "3",
+    "PAR": "6",
+    "CONE": "60"
+   }
+  },
+  {
+   "id": "v9_turn2",
+   "after": [
+    "v9_turn2_prep"
+   ],
+   "note": "plan v9 4i second test: rhy + T30 (control) against rhy + Q + T30 (one body orientation per segment: axes against the template body, view-dependent frames repaired; data/frame_flags_v1.json), 14k steps, 30M; scored on arms turned into the 60 deg held-out region and on untouched validation scans",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_v2",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30,30m:rhyQT30",
+    "OUT": "v9_turn2"
+   }
   }
  ]
 }
