@@ -1109,6 +1109,54 @@ the two groups; 16 mm majority labels are too coarse for the radial coordinate; 
 A sound version needs a humerus-only axis from voxel labels and arms matched for field of view. The a14 pose counts
 use the same unit ("20 cm of arm bones", not of humerus); the angles stand.
 
+## 4i. Direction-aware positions and turned limbs (2026-12-13, user's direction; test running)
+
+The user's point: posing the input to match the scans is not the route. The model must fill poses it has not seen,
+so the encoding has to know how a limb lies ("cylindric direction"). Build, with the autoencoder frozen:
+
+| Part | What | Where |
+|---|---|---|
+| Turned limbs (`T<N>`) | A real arm is cut out of its scan (everything within 3 tokens of the arm bone), turned rigidly to a random direction, tokenised as the cache (cut faces are not skin), encoded with the frozen autoencoder. N% of training windows come from these crops. | `body_turn.py`, `jobs/turn_prep_job.py` |
+| Direction-aware positions (`D`) | The rotary x, y, z of a token are its offset turned into its own bone segment's frame, so two tokens of one limb keep their relative position in every pose; each token also gets its segment's axes on the grid as an input. | `BodyFlow(bframe=True)` |
+| Arm frames | The cache's humerus frame is the bone's principal axes; on a cut or bent arm it points anywhere (within 30 degrees of the arm in a quarter of 110 arms, either way round). Rebuilt from the arm's own direction for both arms of the test. | `body_turn.arm_frames` |
+
+**A16: how many scans hold an arm (correction of the arm-pose table in 4h).** The earlier count used the whole extent
+of the arm-bone label. That label also has stray voxels on the ribs (bone is assigned to the nearest segment, so ribs
+beside a shoulder stump become "humerus"), which stretched shoulder stumps to "20 cm arms". By the largest connected
+piece of arm bone (1st to 99th percentile along its main direction):
+
+| Largest connected arm-bone piece | Sides (of 1,148 with any arm bone, 1,226 scans) |
+|---|---|
+| under 10 cm | 185 |
+| 10 to 20 cm (shoulder stump, upper arm cut by the field of view) | 861 |
+| 20 cm or more (a real arm) | 102, in 59 scans (89 sides in 51 training scans, 4 sides in 2 validation scans) |
+| 30 cm or more (upper arm and forearm) | 53, in 34 scans |
+
+Of the 102 real arms, 61 lie along the body (within 30 degrees of its long axis), 41 in between, none left-right.
+So the generator has seen an arm in about 5% of its scans, and never a horizontal one. The arms-at-the-side elf
+result stands (it used the same generator), but the "234 scans with arms, 188 raised" table does not.
+
+**Gate (passed): can the frozen autoencoder rebuild a turned arm?** Four arms, each unturned and in three random
+turns: arm units Dice 0.989 unturned, 0.960 to 0.962 turned; all units 0.961 against 0.912 to 0.926; set accuracy
+0.990 against 0.972. The loss is the nearest-neighbour resampling; the autoencoder stays frozen. The encoder
+reproduces the stored codes of an unturned scan to 0.010 spreads (rms).
+
+**The test (queue steps `v9_turn_prep`, `v9_turn`).** Held-out directions: a cone of 30 degrees around the grid's
+left-right axis, where a T-pose arm lies. Every 4th training scan with an arm is held out as well (validation has
+only two). Training arms get 4 turns each, all outside the cone; test arms get 3 turns inside and 3 outside. Two 30M
+arms, 14k steps, same data, 30% of windows from turned crops:
+
+| Arm | Positions |
+|---|---|
+| `30m:rhyT30` (control) | today's: rotary on grid x, y, z and depth |
+| `30m:rhyDT30` | rotary in each token's bone frame and depth, plus the frame's axes as input |
+
+Score: sampled windows on the test arms' turned crops, decoded and compared with the turned labels (Dice over all
+units and over the arm's units, pieces), apart for directions inside the cone and outside it; the usual region
+windows on untouched validation scans show whether `D` costs anything on the trunk. `D` goes into the next retrain if
+it fills the held-out directions clearly better than the control at no cost elsewhere. If both fail there, the next
+step is pose-free cylinder tokens (a new limb autoencoder), asked first.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
