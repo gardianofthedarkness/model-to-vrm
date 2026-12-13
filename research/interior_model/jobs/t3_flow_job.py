@@ -50,6 +50,13 @@ Arm "<size>[:flags]": size 30m (d 512 x 10), 100m (d 768 x 14), 300m (d 1024 x 2
   M = mirror axis (plan v9 4h, 2026-12-13; with r and y): a fifth rotary axis, each token's unsigned distance from the
         body's midplane (body_flow.mirror_axis: the outline's own mirror plane, by reflection matching of the skin points), so attention can compare a token
         with its left-right counterpart. Built for rhy windows (not with e, v, q)
+  D = direction-aware positions (plan v9 4i, user 2026-12-13; with r): the rotary x, y, z of a token are its offset
+        turned into its own bone segment's frame, and every token is given its segment's axes on the grid
+        (body_flow.BodyFlow bframe). Built for plain windows (r, h, y)
+  T<N> = turned limbs (plan v9 4i; env TURN: the folder from turn_prep_job.py): N% of the windows are drawn from arm
+        crops of the training scans turned to random directions outside the held-out cone (body_turn.py); training
+        scans whose own arm lies in the cone, and the arm scans held out for the test (index.json: held), are left out. The final evaluation then also samples the validation
+        scans' turned arm crops, apart for directions inside the cone (never trained) and outside it
   q = positions in body terms (plan v9 A11): every token's position (input and rotary) is its nearest skin point
         instead of its grid place; skeleton tokens take the nearest token's. Neither y nor q with m, b, c or s; the
         completion test is skipped for them (the hidden side's depth would show its outline)
@@ -189,6 +196,9 @@ def arm_main(arm, sp, out):
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
     assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
+    BF = 'D' in flags; TS = int(re.search(r'T(\d+)', flags).group(1)) / 100 if re.search(r'T(\d+)', flags) else 0.0; TURN = sp.get('turn')
+    assert not BF or ('r' in flags and not (SKE or GRP or DQ or BC or MK or 's' in flags)), 'D turns the rotary positions of plain windows: needs r, not with e, v, q, b, m or s'
+    assert not TS or (TURN and not (SKE or GRP or DQ or BC or MK or LF or AL or DL or CS or HS or 's' in flags or 'w' in flags)), 'T draws plain windows from turned crops: needs TURN, plain windows only'
     MX = 'M' in flags; assert not MX or (DY and not (SKE or GRP or DQ)), 'M is a rotary axis for rhy windows: needs r and y, not with e, v or q'; MFIT = []
     def add_depth(sc, c):
         """A11: depth below the skin and nearest skin point per token (units of cen); skeleton tokens take the nearest token's"""
@@ -225,6 +235,8 @@ def arm_main(arm, sp, out):
         return np.load(f, mmap_mode='r')
     def load_scan(c):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
+        z = {q: z[q] for q in z.files if q != 'nodes' or LF or AL or TURN}
+        if TURN: import body_turn; z['skel'], z['segpos'] = body_turn.arm_frames(z, segs, I)          # plan v9 4i: the arms' frames from the arm itself, as in the turned crops
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
         if LF: sc.det = det_of(c, z)
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
@@ -244,6 +256,18 @@ def arm_main(arm, sp, out):
             sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, z['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = np.zeros(len(sc.idx), bool)
             sc.name = os.path.basename(f)[:-4]; out.append(fit_feat(sc))
         return out
+    TIX = json.load(open(os.path.join(TURN, 'index.json'))) if TURN else None
+    if TS: n0 = len(tr); tr = [c for c in tr if c not in set(TIX['natural_cone']) | set(TIX['held'])]; log(arm, 'training scans left out: own arm in the held-out cone %d, arm scans held out for the test %d (of %d training scans)' % (len(TIX['natural_cone']), len(TIX['held']), n0))
+    def load_turn(name):
+        z = np.load(os.path.join(TURN, name + '.npz')); c = TIX['copies'][name]['scan']
+        sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, z['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = np.zeros(len(sc.idx), bool); sc.case = name
+        if DEP is not None:
+            from scipy.spatial import cKDTree
+            sc.dep = z['dep'].astype(np.float32); sc.kdep = sc.dep[cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1]] if len(sc.skel) else np.zeros(0, np.float32)
+        return fit_feat(sc)
+    TC = [load_turn(n) for n, v in sorted(TIX['copies'].items()) if v['split'] == 'train' and not v['cone']] if TS else []
+    TV = {n: v for n, v in sorted(TIX['copies'].items()) if v['split'] == 'val'} if TURN else {}
+    if TURN: log(arm, 'turned arm crops: train %d (share of windows %.2f), validation %d in the cone, %d outside' % (len(TC), TS, sum(v['cone'] for v in TV.values()), sum(not v['cone'] for v in TV.values())))
     SC = [load_scan(c) for c in tr]; VS = {c: load_scan(c) for c in va}
     CP = [load_copies(c) for c in tr] if CS else [[] for _ in tr]
     VC = {c: v[0] for c in va for v in [load_copies(c)] if v} if COV else {}
@@ -274,7 +298,7 @@ def arm_main(arm, sp, out):
         import body_sketch as bk
         SKR = bk.Sketcher(SKB, SKC, SC, np.random.default_rng(7)); SKD = [SKR.tokens(sc_) for sc_ in SC]; SKV = {c: SKR.tokens(VS[c]) for c in VS}
         log(arm, 'sketch: %d mm blocks, content %s%s; sketch tokens per scan median %d, max %d' % (16 * SKB, SKC, ' (64 components keep %.3f of the variance)' % SKR.kept if SKC == 'pca' else '', int(np.median([len(k['cen']) for k in SKD])), max(len(k['cen']) for k in SKD)))
-    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP, group=GRP, maxis=MX, lamm=LM).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
+    fl = BodyFlow(C=64, fdim=FD, nseg=len(segs), d=d, layers=layers, align_dim=ck['d'] if AL else 0, rot='r' in flags, fine='u' in flags, xpred='j' in flags, lam=RL, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, sketch=SKE, loop=LOOP, group=GRP, maxis=MX, lamm=LM, bframe=BF).to(dev); npar = sum(p_.numel() for p_ in fl.parameters()); fl.ckpt = bool(E('CKPT', 0))
     opt = torch.optim.AdamW(fl.parameters(), lr=LR, weight_decay=0.01)
     c0 = torch.load(os.path.join(out, 'flow.pt'), map_location=dev, weights_only=False) if os.path.exists(os.path.join(out, 'flow.pt')) else None
     if c0 is not None and c0['state_dict']['fin.0.weight'].shape[1] < FD:                  # hint added: a zero input column, so the output is unchanged
@@ -328,7 +352,7 @@ def arm_main(arm, sp, out):
         elif c0['step'] >= S:                                                             # finished at STEPS already: evaluation only (e.g. the stage before a fine-tune)
             fl.load_state_dict(c0['state_dict']); hist, vhist, shist = c0['hist'], c0['vhist'], c0['shist']; s0 = S + 1; log(arm, 'checkpoint at step', c0['step'], '- evaluation only')
     save = lambda step: (torch.save(dict(state_dict=fl.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), sched_base=base, step=step, hist=hist[-1000:], vhist=vhist, shist=shist, last=last.tolist(),
-                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, maxis=MX, lamm=LM, foot=DQ, sketch=SKE, loop=LOOP, group=GRP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
+                                         arm=arm, d=d, layers=layers, C=64, fdim=FD, rot='r' in flags, fine='u' in flags, xpred='j' in flags, geo='g' in flags, lf=LF, daxis=DY, lamz=LZ, maxis=MX, lamm=LM, bframe=BF, foot=DQ, sketch=SKE, loop=LOOP, group=GRP, sketch_b=SKB, sketch_content=SKC, sketch_norm=(SKR.mu, SKR.sd) if SKE else None, sketch_pca=(SKR.pm, SKR.V) if SKE and SKC == 'pca' else None, beta=BETA, lam_v=LV['lam'], lam=RL, lam_d=LAM[0], align=AL, nseg=len(segs), mean=mean, std=std, codes=sp['codes']), os.path.join(out, 'flow.pt.tmp')), os.replace(os.path.join(out, 'flow.pt.tmp'), os.path.join(out, 'flow.pt')))
     # fixed held-out windows: same scans, centres, noise and t for every arm and every evaluation
     vr = np.random.default_rng(1); VW = []
     for c in vr.choice(va, E('NVW', 32)):
@@ -428,6 +452,30 @@ def arm_main(arm, sp, out):
             n = sum(v.get('cover_vox', 0) for v in res.values())
             summ['all'].update(cover_ml=n * 8e-3, cover_tissue_share=sum(v.get('cover_tissue', 0) for v in res.values()) / max(n, 1), cover_tissue_share_ae=sum(v.get('cover_tissue_ae', 0) for v in res.values()) / max(n, 1))
         return res, summ, kept
+    def turn_eval(names_):
+        """plan v9 4i: one sampled window per turned validation arm crop (centred on the arm), decoded and scored against
+        the turned labels; Dice over all units of the window and over the arm's own units, pieces, autoencoder ceiling"""
+        fl.eval(); res = {}; srng = np.random.default_rng(2)
+        for nm in names_:
+            z = np.load(os.path.join(TURN, nm + '.npz')); sc = load_turn(nm); nodes = z['nodes']; grid = z['grid'].astype(np.float32)
+            hs_ = np.flatnonzero(np.isin(sc.seg, [k for k, q in enumerate(segs) if q.startswith('humerus')]))
+            ce = int(hs_[np.argmin(np.linalg.norm(sc.cen[hs_] - sc.cen[hs_].mean(0), axis=1))]) if len(hs_) else int(np.argmin(np.linalg.norm(sc.cen - sc.cen.mean(0), axis=1)))
+            ii, ss, cc = window(sc, W, srng, centre=ce); zs = sample(sc, ii, ss, cc, srng, E('SAMPLE_STEPS', 32))
+            idx = sc.idx[ii].astype(np.int64); lo = idx.min(0); hi = idx.max(0) + 1; g = grid.copy(); ungroup_into(g, sc.idx[ii], zs)
+            box = tuple(slice(2 * a, 2 * b) for a, b in zip(lo, hi)); vbox = tuple(slice(8 * a, 8 * b) for a, b in zip(lo, hi))
+            pr = decode_grid(ae, torch.tensor(grid[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64); pg = decode_grid(ae, torch.tensor(g[(slice(None),) + box]), dev=dev, amp=AMP).astype(np.int64)
+            win = np.zeros(nodes[vbox].shape, bool); li = idx - lo
+            for a in li: win[a[0] * 8:(a[0] + 1) * 8, a[1] * 8:(a[1] + 1) * 8, a[2] * 8:(a[2] + 1) * 8] = True
+            tg = np.where(win, nodes[vbox].astype(np.int64), NONE)
+            sg, sr = scores(pg, tg, U, lot, NL, NONE), scores(pr, tg, U, lot, NL, NONE); both = sorted(set(sg['dice']) & set(sr['dice']))
+            res[nm] = dict(tokens=len(ii), cone=bool(TV[nm]['cone']), scan=TV[nm]['scan'], pieces=[npieces(pg, win), npieces(pr, win), npieces(np.where(tg == NONE, -1, lot[np.minimum(tg, NT - 1)]), win)], set_acc=sg['set_acc'], set_acc_ae=sr['set_acc'],
+                           dice={names[k]: [round(sg['dice'][k], 4), round(sr['dice'][k], 4)] for k in both})
+        fl.train()
+        def agg(keys):
+            p = [v for k in keys for v in res[k]['dice'].values()]; q = [v for k in keys for n_, v in res[k]['dice'].items() if 'humerus' in n_]
+            return dict(n=len(keys), dice=float(np.mean([a for a, b in p])) if p else None, dice_ae=float(np.mean([b for a, b in p])) if p else None, dice_arm=float(np.mean([a for a, b in q])) if q else None, dice_arm_ae=float(np.mean([b for a, b in q])) if q else None,
+                        set_acc=float(np.mean([res[k]['set_acc'] for k in keys])) if keys else None, pieces=float(np.mean([res[k]['pieces'][0] for k in keys])) if keys else None, pieces_truth=float(np.mean([res[k]['pieces'][2] for k in keys])) if keys else None)
+        return res, dict(cone=agg([k for k in res if res[k]['cone']]), out=agg([k for k in res if not res[k]['cone']]))
     def mask_eval(scans):
         """completion test: each validation window cut and one side hidden (fixed draws); the visible tokens held at their
         true codes, the hidden ones generated; scored on the hidden cells: unit Dice of the body, and body-or-outside
@@ -597,6 +645,7 @@ def arm_main(arm, sp, out):
                 sc = CP[j][rng.integers(len(CP[j]))]
                 if HINT and rng.random() < 0.5: sc = no_hint(sc)
                 ii, ss, cc = window(sc, W, rng)
+            elif TS and rng.random() < TS: sc = TC[rng.integers(len(TC))]; ii, ss, cc = window(sc, W, rng)
             else: sc = SC[j]; ii, ss, cc = window(sc, W, rng)
             hid = None
             if SKE:
@@ -691,6 +740,9 @@ def arm_main(arm, sp, out):
         r_, s_, _ = sample_eval(cv, cov=True, hint=h); EXTRA['final_' + nm] = s_; EXTRA['windows_' + nm] = r_
         log(arm, nm, 'Dice %.3f | cover decoded as tissue %.3f (autoencoder %.3f) on %.1f L cover' % (s_['all']['dice'] or 0, s_['all']['cover_tissue_share'], s_['all']['cover_tissue_share_ae'], s_['all']['cover_ml'] / 1000))
     if cv: _, EXTRA['final_plain_same_scans'], _ = sample_eval(cv)
+    if TV:
+        tw, ts_ = turn_eval(list(TV)[:E('NTURN', len(TV))]); EXTRA['final_turn'] = ts_; EXTRA['windows_turn'] = tw
+        for q_ in ('cone', 'out'): log(arm, 'turned arms, %s: Dice %.3f, arm units %.3f (autoencoder %.3f / %.3f), pieces %.0f (truth %.0f) on %d crops' % (('inside the held-out cone' if q_ == 'cone' else 'outside the cone',) + tuple(ts_[q_][k_] or 0 for k_ in ('dice', 'dice_arm', 'dice_ae', 'dice_arm_ae', 'pieces', 'pieces_truth', 'n'))))
     if LF and summ['all'].get('detail_ladder'): log(arm, 'detail steps -> (Dice, pieces) from true codes', json.dumps(summ['all']['detail_ladder']))
     if E('MASKEVAL', 0) and (DY or DQ): log(arm, 'completion test skipped: y and q need the whole outline')
     if E('MASKEVAL', 0) and not (DY or DQ):
@@ -716,7 +768,7 @@ if __name__ == '__main__':
     OUT = E('OUT', 't3_flow'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'body_sketch.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_flow.py', 'body_covers.py', 'body_coords.py', 'body_mask.py', 'body_spread.py', 'body_sketch.py', 'body_turn.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py', 'data/heldout_body_v1.json', 'data/body_template_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     if os.environ.get('ARM'):
@@ -725,7 +777,7 @@ if __name__ == '__main__':
     if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', ''); depf = E('LOCAL_DEPTH', '') or None
     else:
         from huggingface_hub import snapshot_download, hf_hub_download
-        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []), max_workers=16)
+        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []) + ([os.environ['TURN'] + '/*'] if os.environ.get('TURN') else []), max_workers=16)
         cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES); aef = hf_hub_download(repo, E('AE', 't2_ae/8_set_rk8/ae.pt'), repo_type='dataset')
         depf = hf_hub_download(repo, os.environ['DEPTH'], repo_type='dataset') if os.environ.get('DEPTH') else None
     st = json.load(open(os.path.join(kdir, 'stats.json')))
@@ -744,7 +796,8 @@ if __name__ == '__main__':
             try: hf_hub_download(repo, os.environ['COV'] + '/' + f, repo_type='dataset', force_download=True)
             except Exception as ex: log('re-download failed', f, type(ex).__name__)
         log('covered copies checked', len(os.listdir(covd)), 'unreadable or without codes', len(bad), bad[:5])
-    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, depth=depf, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
+    turnd = (E('LOCAL_TURN', '') if LOCAL else os.path.join(root, os.environ['TURN'])) if os.environ.get('TURN') else None
+    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, turn=turnd, depth=depf, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     arms = E('ARMS', '30m,30m:f,30m:w,30m:p,100m,300m').split(','); log('train', len(tr), 'val', len(va), 'arms', arms)
     done = set(); fl_ = []
     if repo and not LOCAL:

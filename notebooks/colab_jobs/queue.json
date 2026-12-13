@@ -753,6 +753,48 @@
     "TAG": "v9_300m_60k_indep_s0",
     "CKPT": "0"
    }
+  },
+  {
+   "id": "v9_turn_prep",
+   "note": "plan v9 4i (user go 2026-12-13): arm crops of the scans turned to random directions (body_turn.py), tokenised and encoded with the frozen autoencoder; training copies outside the held-out cone (30 deg around left-right, where a T-pose arm lies), validation copies inside and outside it",
+   "job": "turn_prep_job.py",
+   "min_gb": 12,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "OUT": "turn_v1",
+    "KTRAIN": "4",
+    "KVAL": "3",
+    "PAR": "6"
+   }
+  },
+  {
+   "id": "v9_turn",
+   "after": [
+    "v9_turn_prep"
+   ],
+   "note": "plan v9 4i held-out-direction test: two 30M arms on the same data (30% of windows from turned arm crops), 14k steps: rhy + T30 (today's positions) against rhy + D + T30 (rotary positions in each token's bone frame + the frame's axes as input); scored on validation arms turned into the cone no training arm points into",
+   "job": "t3_flow_job.py",
+   "min_gb": 20,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_v1",
+    "STEPS": "14000",
+    "PAR": "auto",
+    "GB_EACH": "9",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30,30m:rhyDT30",
+    "OUT": "v9_turn"
+   }
   }
  ]
 }

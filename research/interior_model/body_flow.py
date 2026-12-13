@@ -46,7 +46,7 @@ def fourier(x, freq):
     a = x @ freq; return torch.cat([a.sin(), a.cos(), x], -1)
 
 class BodyFlow(nn.Module):
-    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False, group=False, maxis=False, lamm=None):
+    def __init__(s, C=8, fdim=65, nseg=11, nsrc=4, d=512, layers=12, align_dim=0, rot=False, fine=False, xpred=False, lam=None, geo=False, lf=False, daxis=False, lamz=None, sketch=False, loop=False, group=False, maxis=False, lamm=None, bframe=False):
         """plan v9 stage 1, all off by default (the model is then unchanged). lam = (shortest, longest) wavelength in the
         units of Scan.cen: two token steps and the longest scan. fine: the position input's Fourier features get that
         range (A1 arm u). rot: rotary position on x, y, z in every layer, queries and keys normalised with one learned
@@ -58,6 +58,12 @@ class BodyFlow(nn.Module):
         voxel labels as DBITS sign bits each (b['xt'] noisy, b['tv'] its own time): a 128-wide bottleneck, added to the
         token's input, and a second time embedding. A second head gives the clean detail (s.detail after forward). The
         code output is unchanged. Without b['xt'] the detail is pure noise at time 0 (the code phase).
+        bframe: plan v9 4i (user, 2026-12-13). With rot, direction-aware positions: the rotary x, y, z of a token are
+        its offset from the window centre turned into the frame of its own bone segment (b['rpos'], b['srpos'],
+        b['krpos'] from batch: axes left-right, front, long of the segment; a token without a segment keeps the grid's),
+        so two tokens of one limb have the same relative position in every pose; and each interior and shell token is
+        given its segment's axes on the grid (9 numbers, b['iax'], b['sax']) through its own input layer, so the model
+        knows how the limb lies on the grid when it writes the codes of grid-cut cells.
         maxis: plan v9 4h / A13 (2026-12-13). With rot and daxis, a fifth rotary axis: each token's unsigned distance
         from the body's midplane (mirror_axis below; b['imir'], b['smir'], b['kmir']; the source token unturned), so a
         token and its left-right counterpart share a value; wavelengths from lamm (two token steps to the largest
@@ -80,7 +86,7 @@ class BodyFlow(nn.Module):
         positions) into one token per group. After the core, each token reads back sum_g A_ig z_g plus a skip of its
         own state (projection, identity at the start). Shell, skeleton and source tokens are never grouped. Needs rot
         and daxis (b['edges'], from batch). s.gstats: per stage and window (units, hard count, soft count)."""
-        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot; s.maxis = maxis and s.daxis
+        super().__init__(); s.C = C; s.d = d; s.mid = None; s.rot = rot; s.xpred = xpred; s.geo = geo; s.daxis = daxis and rot; s.maxis = maxis and s.daxis; s.bframe = bframe and rot
         s.align_at = max(1, layers // 3) if align_dim else 0                                        # REPA: a layer about a third of the way in
         s.align = nn.Sequential(nn.Linear(d, 2048), nn.SiLU(), nn.Linear(2048, 2048), nn.SiLU(), nn.Linear(2048, align_dim)) if align_dim else None
         s.register_buffer('fpos', torch.randn(3, 32) * 1.0); s.register_buffer('fseg', torch.randn(3, 32) * 1.0)
@@ -90,6 +96,7 @@ class BodyFlow(nn.Module):
             s.register_buffer('rax', torch.cat([torch.full((k,), a) for a, k in enumerate(n)])); s.register_buffer('rw', torch.cat([waves(lamm if a == 4 else lamz if a == 3 else lam, k) for a, k in enumerate(n)]))
             s.qk = nn.Parameter(torch.full((layers, d // 64), 8.0))                                   # sqrt(64): the spread of plain attention's scores at the start
         s.pos = nn.Linear(67, d); s.segp = nn.Linear(67, d); s.seg = nn.Embedding(nseg + 1, d)          # last = no segment
+        if s.bframe: s.dirin = nn.Linear(9, d)
         s.kind = nn.Embedding(4, d)                                                                      # 0 interior, 1 shell, 2 skeleton, 3 source
         s.zin = nn.Linear(C + (64 if geo else 0), d); s.tin = nn.Sequential(nn.Linear(64, d), nn.SiLU(), nn.Linear(d, d))
         s.fin = nn.Sequential(nn.Linear(fdim, d), nn.SiLU(), nn.Linear(d, d))
@@ -126,6 +133,7 @@ class BodyFlow(nn.Module):
             if xt is None: xt = torch.randn(*b['zt'].shape[:2], DVOX * DBITS, device=b['zt'].device); tv = torch.zeros_like(b['t'])
             hi = hi + s.vin(xt) + s.temb(tv, s.tin2)
         hs = s.fin(b['sfeat']) + s.place(b['spos'], b['sseg'], b['ssegpos']) + s.kind.weight[1]
+        if s.bframe: hi = hi + s.dirin(b['iax']); hs = hs + s.dirin(b['sax'])
         if s.sketch: hs = torch.where(b['sisk'][..., None], hs - s.kind.weight[1] + s.kind2.weight[1], hs)
         hk = s.kin(b['skel']) + s.seg(b['kseg']) + s.kind.weight[2]
         hf = (s.src(b['src']) + s.age(b['age']) + s.sex(b['sex']) + s.kind.weight[3])[:, None]
@@ -133,7 +141,7 @@ class BodyFlow(nn.Module):
         pad = ~torch.cat([b['mask_i'], b['mask_s'], b['mask_k'], torch.ones_like(b['mask_i'][:, :1])], 1)
         ang = None
         if s.rot:                                                                                    # interior and shell at their positions, a skeleton token at its segment's origin, the source token unturned
-            rp = torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1)
+            rp = torch.cat([b['rpos'], b['srpos'], b['krpos'], torch.zeros_like(b['pos'][:, :1])], 1) if s.bframe else torch.cat([b['pos'], b['spos'], b['skel'][..., :3] / 10.0, torch.zeros_like(b['pos'][:, :1])], 1)
             if s.daxis: rp = torch.cat([rp, torch.cat([b['idep'], b['sdep'], b['kdep'], torch.zeros_like(b['idep'][:, :1])], 1)[..., None]], -1)
             if s.maxis: rp = torch.cat([rp, torch.cat([b['imir'], b['smir'], b['kmir'], torch.zeros_like(b['imir'][:, :1])], 1)[..., None]], -1)
             ang = s.angles(rp)
@@ -274,6 +282,8 @@ class Scan:
         s.idx = z['idx'].astype(np.int64); s.feat = z['feat'].astype(np.float32); s.shell = z['shell'].astype(bool)
         s.seg = np.where(z['seg'] < 0, nseg, z['seg']).astype(np.int64); s.segpos = z['segpos'].astype(np.float32)
         s.skel = z['skel'].astype(np.float32)
+        s.tax = np.tile(np.eye(3, dtype=np.float32), (len(s.idx), 1, 1))                   # plan v9 4i: each token's segment axes (rows left-right, front, long); the grid's without a segment
+        for r in s.skel: s.tax[s.seg == int(r[0])] = r[4:13].reshape(3, 3)
         tok = code if code.ndim == 2 else code[(slice(None),) + tuple(s.idx.T)].T             # per-token codes (N, C) or a code grid
         s.z1 = ((tok - mean) / std).astype(np.float32)
         s.cen = (s.idx * 8 + 3.5) * 2.0 / 100.0                                          # token centre, m
@@ -317,7 +327,7 @@ def batch(items, dev):
     """items: list of (scan, interior idx, shell idx, centre, z0, t) -> padded tensors"""
     B = len(items); N = max(len(i[1]) for i in items); M = max(max(len(i[2]) for i in items), 1); K = max(max(len(i[0].skel) for i in items), 1)
     C = items[0][0].z1.shape[1]
-    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), idep=(B, N), sdep=(B, M), kdep=(B, K), imir=(B, N), smir=(B, M), kmir=(B, K), pos=(B, N, 3), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
+    out = {k: np.zeros(s, np.float32) for k, s in dict(zt=(B, N, C), v=(B, N, C), ifeat=(B, N, 64), t=(B, N), idep=(B, N), sdep=(B, M), kdep=(B, K), imir=(B, N), smir=(B, M), kmir=(B, K), pos=(B, N, 3), rpos=(B, N, 3), srpos=(B, M, 3), krpos=(B, K, 3), iax=(B, N, 9), sax=(B, M, 9), segpos=(B, N, 3), sfeat=(B, M, items[0][0].feat.shape[1]), spos=(B, M, 3), ssegpos=(B, M, 3), skel=(B, K, 12), age=(B, 2)).items()}
     for k, s in dict(seg=(B, N), sseg=(B, M), kseg=(B, K), src=(B,), sex=(B,)).items(): out[k] = np.zeros(s, np.int64)
     for k, s in dict(mask_i=(B, N), mask_s=(B, M), mask_k=(B, K), isk=(B, N), sisk=(B, M)).items(): out[k] = np.zeros(s, bool)
     for b, (sc, ii, ss, c, z0, t) in enumerate(items):
@@ -328,6 +338,11 @@ def batch(items, dev):
         out['sfeat'][b, :m] = sc.feat[ss]; out['spos'][b, :m] = po[ss] if po is not None else sc.cen[ss] - c; out['sseg'][b, :m] = sc.seg[ss]; out['ssegpos'][b, :m] = sc.segpos[ss] / 10.0; out['mask_s'][b, :m] = True
         if k:
             out['skel'][b, :k] = sc.skel_b if getattr(sc, 'skel_b', None) is not None else np.c_[sc.skel[:, 1:4] - c * 10.0, sc.skel[:, 4:]]; out['kseg'][b, :k] = sc.skel[:, 0].astype(np.int64); out['mask_k'][b, :k] = True
+        tx = getattr(sc, 'tax', None)
+        if tx is not None:                                                                  # plan v9 4i: positions in each token's segment frame, and the frame itself
+            out['rpos'][b, :n] = np.einsum('nij,nj->ni', tx[ii], sc.cen[ii] - c); out['srpos'][b, :m] = np.einsum('nij,nj->ni', tx[ss], sc.cen[ss] - c)
+            out['iax'][b, :n] = tx[ii].reshape(n, 9); out['sax'][b, :m] = tx[ss].reshape(m, 9)
+            if k: out['krpos'][b, :k] = np.einsum('kij,kj->ki', sc.skel[:, 4:13].reshape(k, 3, 3), sc.skel[:, 1:4] / 10.0 - c)
         if getattr(sc, 'dep', None) is not None:                                            # plan v9 A11: depth below the skin, units of cen
             out['idep'][b, :n] = sc.dep[ii]; out['sdep'][b, :m] = sc.dep[ss]
             if k: out['kdep'][b, :k] = sc.kdep
