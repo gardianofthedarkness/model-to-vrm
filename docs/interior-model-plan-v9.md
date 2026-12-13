@@ -1100,6 +1100,15 @@ In the render the arm bones run unbroken from shoulder to wrist where they were 
 the main cause of the elf's arm failure; the remaining errors are the hands (blobs, partly labelled as thigh) and the
 blend at the shoulder. This is the no-training version of bone-cylinder tokenization.
 
+*Bone-cylinder free check (`a15_bonecyl.py`, 2026-12-13): inconclusive.* Within one pose group, cylinder coordinates
+(along, out from, around the arm's bone axis) predict an arm token's tissue better than grid + depth (AUC 0.87 against
+0.78 at the side, 0.91 against 0.86 overhead). Across pose groups nothing carries over (0.62 to 0.64), but the
+measurement is not sound: the `humerus` unit is the whole arm's bones (34 to 41 cm, so the fitted axis is not the
+humerus); overhead arms are cut by the top of the scan at 20 to 23 cm, so "along the bone" means different anatomy in
+the two groups; 16 mm majority labels are too coarse for the radial coordinate; codes are local for 22 arm scans only.
+A sound version needs a humerus-only axis from voxel labels and arms matched for field of view. The a14 pose counts
+use the same unit ("20 cm of arm bones", not of humerus); the angles stand.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
