@@ -1361,6 +1361,20 @@ completion round. Waits for the head and body merge (decision 3).
   the body layout, which the new labels refine rather than replace. The cost of that continuation is unknown until
   tried. Waiting for U2–U4 and C4 first costs a few days of data work and about 10 units of autoencoder fine-tuning.
 
+**Long-run result (2026-12-13, option b on today's codes, Colab G4 RTX PRO 6000, 0.30 s/step, 37.8 GB peak,
+about 5.1 h, about 65 units).** Run `v9_long`, weights and full results in the private repo under `v9_long/`.
+- Held-out loss 0.434 → 0.358 → 0.331 → 0.319 → 0.313 → 0.312 at 10k…60k steps: still falling at 60k, but slowly.
+- Sampled Dice on the 18 tracking windows: 0.574, 0.605, 0.643, 0.659, 0.667, 0.674.
+- **Final, all 130 held-out windows: Dice 0.636** (decoder ceiling 0.982, set accuracy 0.742).
+  By region: head 0.693, thorax 0.604, lumbar 0.597, pelvis 0.673, femur 0.703.
+  Whole scans (8 with a score): 0.693.
+- Best structures: outside 0.96, femurs 0.88–0.90, brain 0.89, neck bone and muscles 0.81–0.83.
+  Worst: gallbladder 0.06, left atrial appendage 0.11, pancreas 0.26, kidneys 0.37–0.41, spleen 0.46,
+  humeri 0.45–0.47. Small, movable abdominal organs stay the weak point.
+- Pieces: 1,004 per window against 372 in the truth (the decoder alone gives 827), so stray fragments remain.
+- Earlier 30M `rhye` best was 0.574 on a different window set, so the size+length gain is not measured on equal
+  terms; a 30M arm scored on the same 130 windows would settle it (cheap, on an L4).
+
 ### Which findings carry forward
 
 | finding | used by |
