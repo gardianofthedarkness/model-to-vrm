@@ -1027,9 +1027,33 @@ depth, and closes at least a quarter of the gap to the grid neighbour).
 - For a training arm: the midplane is within 1-9 mm on 13 scans but 13, 18 and 31 mm off on three with few left/right
   pairs, so it needs a sturdier fit (all bone and skin tokens, not unit centroids). Upper-arm muscle is strongly
   negative (1,290 rows), to be looked at with the arm data.
-- Next, if run: one 30M arm, 14k steps, against `rhy` on the same 130 windows (Colab L4, about 3 h, under 10 units).
-  Other anatomy axes noted and not checked: fraction along the nearest bone (for limbs and posed bodies), height as a
+- Other anatomy axes noted and not checked: fraction along the nearest bone (for limbs and posed bodies), height as a
   fraction of the trunk.
+
+**Arm `rhyM` (user go 2026-12-13; code 6afa91b, queue step `v9_mirror`).** `rhy` plus flag `M`: a fifth rotary axis,
+each token's unsigned distance from the midplane (`body_flow.mirror_axis`); skeleton tokens at their origin's distance,
+the source token unturned. Wavelengths from two token steps to the largest distance in training. No new weights. The
+32 channel pairs of a head go 8 / 6 / 6 / 6 / 6 to x, y, z, depth, mirror (`rhy`: 8 each to four axes), so y, z and
+depth each give up two pairs: a loss on those axes would show as more pieces or a higher held-out loss.
+
+*The midplane (`a13_midplane.py`, 57 held-out scans, against the left/right structure pairs' midpoints).* It must come
+from what a character also has (outline and bone frames), not from labels. Three rules tried:
+
+| rule | off by, median | 90% | worst |
+|---|---|---|---|
+| bone frames' left-right axes | 3.0 mm | 6.8 mm | 56 mm, normal 79 deg off (a cut pelvis: its frame fell back to principal axes) |
+| outline's mirror plane (reflection matching of the 4 mm skin points) | 5.7 mm | 12.8 mm | 18.8 mm |
+| **outline's direction, through the midline bones' centres** | **3.5 mm** | **10.3 mm** | **19.4 mm** |
+
+The third is used: no blow-ups, and the pairs' own spread about their best plane is 3.1 mm in the median (10.7 mm at
+90%), so it is at the floor of what the pairs can tell. On token centres alone the reflection matching locked to the
+16 mm grid; the 4 mm skin points (already in `body_depth_v1`) avoid that.
+
+*Run.* 30M, 14k steps, same data, seed, 130 windows and 16-scan whole test as `rhy` (reference `v9_group_ref`, noise-tuned
+decoder). Colab L4, started 2026-12-13. Local smoke (6 scans, 4 steps) ran end to end.
+*Gate.* Adopted into the recipe if, paired over the 130 windows, Dice is not lower than `rhy` (bootstrap 95% interval
+not wholly below zero) and either Dice is higher (interval above zero) or pieces fall by at least the amount rotary
+itself gave (a seventh). Paired structures (kidneys, lungs, femurs, left/right muscles) are reported apart.
 
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
