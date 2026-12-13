@@ -135,7 +135,8 @@ def gen_char(ed, whole, add_depth, fit_feat, ae, out, mean, std, segs, dev, AMP,
         for b in (0, 1):
             for c in (0, 1): inb[2 * i0[:, 0] + a, 2 * i0[:, 1] + b, 2 * i0[:, 2] + c] = True
     outc = np.median(g0[:, ~inb], 1).astype(np.float32); del g0
-    shp = 2 * np.maximum(sc.idx.astype(np.int64).max(0) + 1, meta.get('grid_tokens', 0));      # her full grid (tokens plus margin), as body is g = np.broadcast_to(outc[:, None, None, None], (len(outc),) + tuple(int(x) for x in shp)).copy()      # the code grid's own channels (8 per 8 mm cell)
+    shp = 2 * np.maximum(sc.idx.astype(np.int64).max(0) + 1, meta.get('grid_tokens', 0))       # her full grid (tokens plus margin), as body is
+    g = np.broadcast_to(outc[:, None, None, None], (len(outc),) + tuple(int(x) for x in shp)).copy()      # the code grid's own channels (8 per 8 mm cell)
     from t3_encode_job import ungroup_into
     from body_ae import decode_grid
     np.savez_compressed(os.path.join(out, 'codes_tmp.npz'), codes=(Z * std + mean).astype(np.float16))

@@ -10,7 +10,7 @@ Pose and size: mesh units -> mm by her fitted real size (rig_stage/r3/real_size.
 (scan grid: +x patient right, +y front, +z up; her mesh: +x her left, -y front, +z up). Age / sex for the generator from
 the elf profile (adult woman, 28).
 Writes <out>/elf.npz (the body_cache fields, no nodes), elf_frames.json, elf_meta.json.
-args: <elf_pipe dir> <out dir>"""
+args: <elf_pipe dir> <out dir>; env SCALE_KEY (default scale; robust_scale for a figure in shoes, whose foot measures are not hers)"""
 import os, sys, json, time, numpy as np, igl
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -19,7 +19,7 @@ from body_cache import F, MM, SRC_MM, SEGS
 t0 = time.time()
 def log(*a): print('EB %5.0fs' % (time.time() - t0), *a, flush=True)
 src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True)
-S = json.load(open(os.path.join(src, 'rig_stage/r3/real_size.json')))['scale'] * 1000.0          # mm per mesh unit
+S = json.load(open(os.path.join(src, 'rig_stage/r3/real_size.json')))[os.environ.get('SCALE_KEY', 'scale')] * 1000.0          # mm per mesh unit
 to_ras = lambda P: np.c_[-P[:, 0], -P[:, 1], P[:, 2]] * S
 V = to_ras(np.load(os.path.join(src, 'parts/orig_colours.npz'))['V'].astype(np.float64)); Fm = np.load(os.path.join(src, 'parts/orig_normals.npz'))['F'].astype(np.int64)
 A = np.load(os.path.join(src, 'anatomy_dense/atlas_warp.npz'), allow_pickle=True); AV = to_ras(A['V'].astype(np.float64)); an = [str(n) for n in A['names']]; aobj = A['obj']; FB = A['F_bone'].astype(np.int64)
