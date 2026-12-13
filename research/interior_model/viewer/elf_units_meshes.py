@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.join(HERE, '..')); import body_units as bu
 tok = get('huggingface')
 root = snapshot_download(R, repo_type='dataset', token=tok, allow_patterns=['body_cache_v1/index.json', 'body_units/body_units_v1.json'])
 ARMS = os.environ.get('ARMS', 'units30m,leaf30m').split(',')
-for f in ['gen_%s.npz' % a for a in ARMS]: hf_hub_download(R, 'elf_body/' + f, repo_type='dataset', token=tok, local_dir=os.path.dirname(ed.rstrip('/\\')))
+for f in ['gen_%s.npz' % a for a in ARMS]:                                               # a result already in <elf_body dir> is used as it is (another character's folder)
+    if not os.path.exists(os.path.join(ed, f)): hf_hub_download(R, 'elf_body/' + f, repo_type='dataset', token=tok, local_dir=os.path.dirname(ed.rstrip('/\\')))
 rules = json.load(open(os.path.join(root, 'body_units/body_units_v1.json'))); fu = rules['final_units']
 Cut = bu.Cutter(os.path.join(root, 'body_cache_v1'), rules); NONE = Cut.I['none']; leafL = np.array(Cut.I['leaves'])
 to_final = np.array([fu.index(rules['merge'].get(u, u)) for u in Cut.units], np.int64); OUTU = fu.index('outside')

@@ -991,6 +991,46 @@ Agreement by depth (`a6_check/depth_fg.json`; before = `rhye` in the table above
 - Plain windows of this run: Dice 0.574, pieces 1,316 (`rhye` 0.569 / 1,818); that is the 6k extra steps.
 - Pictures (private): `E:/interior_data/a6_check/vis/` (s0249, s0045, s0466).
 
+## 4h. A13. Rotary with a mirror axis: free check (2026-12-13, user's question; no arm trained yet)
+
+**Idea.** Rotary lets attention compare tokens by their offset along each axis. Adding the depth axis helped (A11);
+replacing the grid by body positions hurt (`rhyq`). A further added axis: each token's unsigned distance from the
+body's midplane, so a token and its left-right counterpart share a value. It lets the two sides be compared; it does
+not force symmetry (heart and liver stay as they are).
+
+**Free check (local, CPU, `a12_mirror.py`, 16 held-out scans, results `v9_checks/mirror_check.json`).** Midplane per
+scan from its left/right unit pairs (normal: main direction of right-minus-left centroids; offset: mean pair midpoint).
+Gate set before the run: G2 (no loss on `rotcheck.py`'s measure) together with either G1 (the stand-in gains at least
+0.02 across the midplane) or G3 (the mirror partner's code beats a not-mirrored control at the same distance and
+depth, and closes at least a quarter of the gap to the grid neighbour).
+
+| position scheme (stand-in AUC) | same unit, under 21 cm, 8 scans | same unit, 16 scans | same family, across the midplane |
+|---|---|---|---|
+| grid | 0.575 | 0.621 | 0.581 |
+| grid + depth | 0.626 | 0.670 | 0.651 |
+| grid + depth + mirror | 0.642 | 0.669 | 0.658 |
+| grid + mirror | 0.576 | 0.623 | 0.579 |
+
+| the other token | share of a token's code variance it explains |
+|---|---|
+| mirror partner (82% of body tokens have one) | 0.175 |
+| random token at the same depth | 0.020 |
+| same distance and depth, not mirrored | 0.036 |
+| grid neighbour | 0.413 |
+
+- **G1 fails** (+0.008), **G2 passes**, **G3 passes**: partner minus the not-mirrored control is +0.140 (95% 0.089 to
+  0.189), 37% of the gap to the grid neighbour. By family: muscles 0.56-0.79, lung 0.51, kidney 0.43, femur 0.43;
+  liver 0.03, heart negative. **Gate passed on G2 + G3.**
+- What it says: the partner's content is informative, but the axis as a position hardly helps the stand-in, so expect
+  a gain below depth's +0.02. Unpaired families gain about as much as paired ones (0.38 against 0.39): most of this is
+  general left-right likeness of fat and muscle, not organ pairing.
+- For a training arm: the midplane is within 1-9 mm on 13 scans but 13, 18 and 31 mm off on three with few left/right
+  pairs, so it needs a sturdier fit (all bone and skin tokens, not unit centroids). Upper-arm muscle is strongly
+  negative (1,290 rows), to be looked at with the arm data.
+- Next, if run: one 30M arm, 14k steps, against `rhy` on the same 130 windows (Colab L4, about 3 h, under 10 units).
+  Other anatomy axes noted and not checked: fraction along the nearest bone (for limbs and posed bodies), height as a
+  fraction of the trunk.
+
 ## 5. Order of experiments, by what depends on what (2026-12-09)
 
 Status of the nine points (2026-12-10, after stages 1 and 2): **A1 adopted** (arm `r`; `u` dropped); A2 noted, not
