@@ -43,3 +43,15 @@ The limb gap stays mostly unfilled. No open run-off CT angiography, ankle-fractu
 The search changes the strategy. We do not need to hunt for many new sets. The census's own top pick, autoPET FDG, now exists in a better form as ENHANCE.PET, with human-checked labels, a narrower face band and a total-body arms-down subset. So **one licence check on the ScienceDB page is the single most valuable next step**. Living-adult forearms, hands, shins and feet will stay scarce: about 86 UC Davis scans, plus any autoPET or PSMA scans whose z-range reaches the legs, plus the post-mortem VSD. The rule that partial datasets must be addable, and VSD in particular, remain essential rather than optional.
 
 Before any download, the open checks are: the ScienceDB licence and size; age filtering in ENHANCE.PET and ToothFairy3; arm position and z-extent per scan, measured from headers or `body_extremities`; DICOM UID overlap of the DeepMind set with PDDCA; defacing of Whole-Spine; and the SegRap, Merlin and RATIC agreement texts on model weights. Because `tissue_types` pseudo-labels are non-commercial anyway, NC and share-alike sources cost nothing extra under our non-commercial rules. Share-alike (ToothFairy3, CT-RATE, VSD, KiTS23) should still be recorded per weight release.
+
+## Update 2026-12-13: ENHANCE.PET licence confirmed
+
+Read from the ScienceDB dataset page (https://doi.org/10.57760/sciencedb.34150), version 2 of 2026-02-25:
+- **Licence: CC BY 4.0, marked PUBLIC.** Public derivative weights are allowed (with attribution).
+- 1,683 PET/CT images in anonymised NIfTI, with CT-derived segmentations of 130 regions (abdominal organs, muscles,
+  bones, cardiac subregions, vessels, adipose tissue, skeletal muscle at L3); a JSON lists the label values.
+- CT-details.xlsx (scanner, kVp, kernel, pixel size, slice thickness) and PT-details.xlsx (indication, sex, **age**,
+  weight, height) per participant, so minors can be filtered.
+- 13 files, 266.66 GB in all. Whether download needs a ScienceDB login was not checked.
+- Paper: Ferrara et al., Sci Data 2026, doi 10.1038/s41597-026-07218-y.
+- Still open: which bones are labelled below the knee, defacing extent per cohort, arm position per scan.
