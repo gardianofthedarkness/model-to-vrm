@@ -14,6 +14,11 @@ def scan_depth(nodes, idx, lot, none, out_label):
     nd = nodes[::2, ::2, ::2]; NT = len(lot)
     tg = np.where(nd == none, -1, lot[np.minimum(nd.astype(np.int64), NT - 1)])
     body = (tg != out_label) & (tg >= 0)
+    return outline_depth(body, idx)
+
+def outline_depth(body, idx):
+    """depth and nearest skin point per token from a 4 mm body mask on the scan grid (stride 2 of the 2 mm grid).
+    Shared by the CT scans (mask from their labels) and characters such as the elf (mask from her mesh solid)."""
     lab, n = ndimage.label(body)
     if n == 0: return np.zeros(len(idx), np.float32), np.zeros((len(idx), 3), np.float32)
     body = lab == (np.bincount(lab.ravel())[1:].argmax() + 1)

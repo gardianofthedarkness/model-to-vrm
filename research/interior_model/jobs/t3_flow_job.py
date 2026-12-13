@@ -92,6 +92,8 @@ pelvis, femur, when the scan has them), so the partial-data arm can be judged pe
 runs on all validation scans; the sampled codes are saved.
 Uploads <OUT>/<arm>/ (flow.pt with optimiser at every EVAL step, resume as T2; result.json; samples.npz) and
 <OUT>/summary.json. Arms run as parallel processes on one GPU (PAR at a time).
+GEN_CHAR (generate only): a character's input folder (elf_body.py output plus elf_depth.npz), run through the arm's
+finished checkpoint (INIT_FROM, STEPS = its step) instead of training; see gen_char. WHOLE_MODE, SEED, TAG for it.
 env: COMMIT, CACHE (body_cache_v1), CODES (codes_t2), AE (t2_ae/8_set_rk8/ae.pt), OUT (t3_flow), ARMS
 (30m,30m:f,30m:w,30m:p,100m,300m), REGIONS (thorax,lumbar,pelvis,femur; add head to score head windows), PAR (6), STEPS (10000), B (4), W (4000), LR (2e-4), EVAL (2000), NVW (32 held-out
 windows), NSV (8 scans sampled during training), SAMPLE_STEPS (32), CKPT (0: 1 recomputes layers in backward), NFINAL (all val scans in the final evaluation), COV (covered copies folder, e.g. cov_v1), GPUS (allowed card names, comma; other cards exit at once), INIT_FROM (e.g. t3_flow/%s/flow.pt, or one path for every arm: an arm with no checkpoint in OUT starts from that run's, and a finished one is extended to STEPS), LOCAL, CODE_DIR. args: <repo>"""
@@ -109,6 +111,37 @@ def region_centres(sc, segs):
         ids = [k for k, n in enumerate(segs) if n.startswith(r)]; m = np.isin(sc.seg, ids)
         if m.sum() >= 50: out[r] = int(np.argmin(np.linalg.norm(sc.cen - sc.cen[m].mean(0), axis=1)))
     return out
+
+def gen_char(ed, whole, add_depth, fit_feat, ae, out, mean, std, segs, dev, AMP, log, arm):
+    """A character (e.g. the elf) through the trained generator, as the held-out whole scans are: her tokens from
+    <ed>/elf.npz (elf_body.py), age and sex from elf_meta.json, depth below her skin from elf_depth.npz (body_depth.
+    outline_depth on her mesh solid, the scans' own rule). Assembly WHOLE_MODE (indep: the default whole-scan assembly).
+    Outside her tokens the grid holds the median outside code of a held-out scan. Decoded by the autoencoder.
+    Writes <out>/gen_<tag>.npz: pred (decoded label per 2 mm voxel, the autoencoder's classes), codes (N, 64), own."""
+    from body_flow import Scan
+    z = dict(np.load(os.path.join(ed, 'elf.npz'))); meta = json.load(open(os.path.join(ed, 'elf_meta.json'))); dz = np.load(os.path.join(ed, 'elf_depth.npz'))
+    sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, np.zeros((len(z['idx']), 64), np.float32), mean, std, dict(age=meta['age'], sex=meta['sex']), len(segs))
+    sc = fit_feat(sc); sc.case = 'char'; sc.flag = np.zeros(len(sc.idx), bool); sc.dep = dz['dep'].astype(np.float32)
+    from scipy.spatial import cKDTree
+    sc.kdep = sc.dep[cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1]] if len(sc.skel) else np.zeros(0, np.float32)
+    mode = os.environ.get('WHOLE_MODE', 'indep'); seed = int(os.environ.get('SEED', '0'))
+    log(arm, 'character', ed, 'tokens', len(sc.idx), 'shell', int(sc.shell.sum()), 'depth max %.3f' % sc.dep.max(), 'mode', mode, 'seed', seed)
+    Z, own, nwin = whole(sc, mode, np.random.default_rng(seed)); log(arm, 'generated in', nwin, 'windows')
+    sp = json.load(open(os.path.join(os.path.dirname(out), 'split.json'))); c0 = sp['val'][0]
+    g0 = np.load(os.path.join(sp['kdir'], c0 + '.npz'))['grid'].astype(np.float32); i0 = np.load(os.path.join(sp['cdir'], c0 + '.npz'))['idx'].astype(np.int64)
+    inb = np.zeros(g0.shape[1:], bool)
+    for a in (0, 1):
+        for b in (0, 1):
+            for c in (0, 1): inb[2 * i0[:, 0] + a, 2 * i0[:, 1] + b, 2 * i0[:, 2] + c] = True
+    outc = np.median(g0[:, ~inb], 1).astype(np.float32); del g0
+    shp = 2 * (sc.idx.astype(np.int64).max(0) + 1); g = np.broadcast_to(outc[:, None, None, None], (64,) + tuple(shp)).copy()
+    from t3_encode_job import ungroup_into
+    from body_ae import decode_grid
+    ungroup_into(g, sc.idx, Z * std + mean); pred = decode_grid(ae, torch.tensor(g), dev=dev, amp=AMP)
+    tag = os.environ.get('TAG', '%s_%s_s%d' % (arm.replace(':', '_'), mode, seed))
+    np.savez_compressed(os.path.join(out, 'gen_%s.npz' % tag), pred=pred.astype(np.uint16), codes=(Z * std + mean).astype(np.float16), own=own.astype(np.int32))
+    log(arm, 'saved gen_%s.npz' % tag, 'grid', pred.shape, 'classes present', len(np.unique(pred)))
+    if os.path.exists(os.path.join(out, 'flow.pt')): os.remove(os.path.join(out, 'flow.pt'))     # only a copy of the trained run's checkpoint: not uploaded again
 
 def arm_main(arm, sp, out):
     import torch
@@ -637,6 +670,8 @@ def arm_main(arm, sp, out):
             vhist.append((step, val_loss())); _, sm, _ = sample_eval(NSV); shist.append((step, sm))
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
             if LF: log(arm, 'step %d pieces %.0f (autoencoder on true codes %.0f, truth %.0f) | detail from true codes: Dice %.3f, pieces %.0f' % (step, sm['all']['pieces'], sm['all']['pieces_ae'], sm['all']['pieces_truth'], sm['all']['true_detail_dice'], sm['all']['true_detail_pieces']))
+    if os.environ.get('GEN_CHAR'):                                                        # generate only: a character's whole body (elf_body.py input), no training or scoring
+        gen_char(os.environ['GEN_CHAR'], whole, add_depth, fit_feat, ae, out, mean, std, segs, dev, AMP, log, arm); return
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
     cv = [c for c in va[:E('NFINAL', len(va))] if c in VC]; EXTRA = {}
@@ -711,6 +746,9 @@ if __name__ == '__main__':
                 import shutil; src = os.environ['INIT_FROM'] % a.replace(':', '_') if '%s' in os.environ['INIT_FROM'] else os.environ['INIT_FROM']; p = hf_hub_download(repo, src, repo_type='dataset')
                 os.makedirs(os.path.dirname(f), exist_ok=True); shutil.copy(p, f); log('starting', a, 'from', src)
         if done: log('already done (skipped):', sorted(done))
+        if os.environ.get('GEN_CHAR') and not os.path.isdir(os.environ['GEN_CHAR']):        # a character's input folder in the repo (e.g. elf_body): fetched here, children get the local path
+            for f in ('elf.npz', 'elf_meta.json', 'elf_depth.npz'): hf_hub_download(repo, os.environ['GEN_CHAR'] + '/' + f, repo_type='dataset', local_dir='.')
+            os.environ['GEN_CHAR'] = os.path.abspath(os.environ['GEN_CHAR']); log('character input', os.environ['GEN_CHAR'])
     stop = threading.Event()
     def uploader():
         while not stop.wait(1200):
