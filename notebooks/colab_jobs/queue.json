@@ -1056,7 +1056,7 @@
    }
   },
   {
-   "id": "t5_dec_ft2",
+   "id": "t5_dec_ft3",
    "note": "rerun of t5_dec_ft (2026-12-14): the first run's training process died within minutes on a standard-memory T4 and left no weights; needs a high-memory runtime (the L4 one trained the five-tissue autoencoder on the same 2,000 scans)",
    "job": "t1_ae_job.py",
    "min_gb": 14,
@@ -1098,7 +1098,7 @@
   {
    "id": "t5_long_smoke",
    "after": [
-    "t5_dec_ft2",
+    "t5_dec_ft3",
     "t5_cov",
     "t5_turn_all2"
    ],
