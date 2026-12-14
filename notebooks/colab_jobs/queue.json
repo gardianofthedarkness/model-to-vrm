@@ -865,6 +865,143 @@
     "WHOLE_MODE": "indep",
     "SEED": "0"
    }
+  },
+  {
+   "id": "t5_ae",
+   "note": "stage one of the plain-structure direction (user go 2026-12-13): autoencoder on the five-tissue copy of the units cache (bone, muscle, air, fat, soft organ; body_tissue5.py), 8 mm tokens, 8 numbers, leaf-balanced crops; same scans as t2u_ae",
+   "job": "t1_ae_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "OUT": "t5_ae",
+    "ARMS": "8:set:r8",
+    "SPLIT": "t2u_ae/split.json",
+    "NTRAIN": "2000",
+    "NVAL": "57",
+    "STEPS": "10000",
+    "VAL_CROPS": "64",
+    "SCORE": "0",
+    "PAR": "1"
+   }
+  },
+  {
+   "id": "t5_codes",
+   "after": [
+    "t5_ae"
+   ],
+   "note": "stage one of the plain-structure direction (user go 2026-12-13): codes of every scan from the five-tissue autoencoder",
+   "job": "t3_encode_job.py",
+   "min_gb": 12,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "AE": "t5_ae/8_set_r8/ae.pt",
+    "OUT": "codes_t5"
+   }
+  },
+  {
+   "id": "t5_turn_prep",
+   "after": [
+    "t5_codes"
+   ],
+   "note": "stage one of the plain-structure direction (user go 2026-12-13): turned arm crops as turn_v2 (same arms and turns: located on body_units_v1), cut from the five-tissue copy and encoded with its autoencoder",
+   "job": "turn_prep_job.py",
+   "min_gb": 12,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "ARM_CACHE": "body_units_v1",
+    "CODES": "codes_t5",
+    "AE": "t5_ae/8_set_r8/ae.pt",
+    "OUT": "turn_t5",
+    "KTRAIN": "4",
+    "KVAL": "3",
+    "PAR": "6",
+    "CONE": "60"
+   }
+  },
+  {
+   "id": "t5_flow",
+   "after": [
+    "t5_turn_prep"
+   ],
+   "note": "stage one of the plain-structure direction (user go 2026-12-13): the 30M generator of v9_turn2 (control recipe rhyT30) on five tissues; decoded test crops kept for the shell comparison",
+   "job": "t3_flow_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "CODES": "codes_t5",
+    "AE": "t5_ae/8_set_r8/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_t5",
+    "STEPS": "14000",
+    "PAR": "1",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30",
+    "OUT": "t5_flow",
+    "TURN_KEEP": "1"
+   }
+  },
+  {
+   "id": "t5_elf",
+   "after": [
+    "t5_flow"
+   ],
+   "note": "stage one of the plain-structure direction (user go 2026-12-13): the elf through the five-tissue generator (generate only)",
+   "job": "t3_flow_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "CODES": "codes_t5",
+    "AE": "t5_ae/8_set_r8/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_t5",
+    "STEPS": "14000",
+    "PAR": "1",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30",
+    "OUT": "t5_elf",
+    "INIT_FROM": "t5_flow/%s/flow.pt",
+    "GEN_CHAR": "elf_body",
+    "WHOLE_MODE": "indep",
+    "SEED": "0"
+   }
+  },
+  {
+   "id": "v9_turn2_keep",
+   "after": [
+    "t5_elf"
+   ],
+   "note": "the v9_turn2 control scored again with its decoded test crops kept (evaluation only), for the tissue-level comparison with t5_flow",
+   "job": "t3_flow_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_v2",
+    "STEPS": "14000",
+    "PAR": "1",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30",
+    "OUT": "v9_turn2_keep",
+    "INIT_FROM": "v9_turn2/%s/flow.pt",
+    "TURN_KEEP": "1"
+   }
   }
  ]
 }

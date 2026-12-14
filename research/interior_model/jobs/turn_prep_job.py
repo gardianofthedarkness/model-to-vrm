@@ -14,7 +14,7 @@ also nodes and grid (for decoding and scoring). <OUT>/index.json: copies {name: 
 direction), cm, split}, natural_cone (training scans whose own arm lies in the cone), counts, and the encoder check
 (an unturned scan encoded again against its stored codes).
 env: COMMIT, CACHE (body_units_v1), CODES (codes_t2u), AE (t2u_ae_nz/8_set_rk8n/ae.pt), OUT (turn_v1), KTRAIN, KVAL,
-PAR (processes), CONE (held-out half-angle in degrees, 30), HOLD, ONLY (comma list of scans: smoke), NSCAN (first N scans of each split: smoke), LOCAL / LOCAL_CODES / AE as paths (local run, no upload).
+PAR (processes), CONE (held-out half-angle in degrees, 30), ARM_CACHE (repo folder whose labels locate the arms when CACHE is a merged copy; local: ARM_CACHE_DIR), HOLD, ONLY (comma list of scans: smoke), NSCAN (first N scans of each split: smoke), LOCAL / LOCAL_CODES / AE as paths (local run, no upload).
 args: <repo>"""
 import os, sys, json, time, urllib.request, numpy as np
 from concurrent.futures import ProcessPoolExecutor
@@ -27,12 +27,16 @@ def _init(cdir, code_dir, out):
     sys.path.insert(0, code_dir); import body_turn as bt
     bt.CONE_DEG = float(os.environ.get('CONE', bt.CONE_DEG))                               # CONE: half-angle of the held-out region (second test: 60)
     I = json.load(open(os.path.join(cdir, 'index.json'))); G.update(bt=bt, cdir=cdir, I=I, out=out)
+    ad = os.environ.get('ARM_CACHE_DIR'); G.update(adir=ad, Ia=json.load(open(os.path.join(ad, 'index.json'))) if ad else I)   # ARM_CACHE: arms are found on that cache's labels (a merged cache has no arm-bone unit), crops cut from CACHE
 
 def _one(a):
     c, split, ktrain, kval, held = a; bt, I = G['bt'], G['I']; segs = I['segments']
     z = np.load(os.path.join(G['cdir'], c + '.npz')); z = {k: z[k] for k in ('nodes', 'idx', 'seg', 'segpos', 'skel')}
     import zlib; rng = np.random.default_rng(zlib.crc32(c.encode())); rows = {}; nat = False
-    for side, ii, d, ln in bt.arms(z, segs, I):
+    za = z
+    if G['adir']:
+        with np.load(os.path.join(G['adir'], c + '.npz')) as q: za = dict(z, nodes=q['nodes'])
+    for side, ii, d, ln in bt.arms(za, segs, G['Ia']):
         nat = nat or bt.in_cone(d)
         if split == 'train' and held < 0: rows[side] = None; continue                # first pass: which training scans hold an arm
         plan = [False] * ktrain if split == 'train' else [True] * kval + [False] * kval
@@ -60,7 +64,8 @@ if __name__ == '__main__':
     if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', '')
     else:
         from huggingface_hub import hf_hub_download, snapshot_download
-        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/stats.json'], max_workers=16); cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES)
+        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/stats.json'] + ([os.environ['ARM_CACHE'] + '/*'] if os.environ.get('ARM_CACHE') else []), max_workers=16); cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES)
+        if os.environ.get('ARM_CACHE'): os.environ['ARM_CACHE_DIR'] = os.path.join(root, os.environ['ARM_CACHE'])
         aef = hf_hub_download(repo, E('AE', 't2u_ae_nz/8_set_rk8n/ae.pt'), repo_type='dataset')
     I = json.load(open(os.path.join(cdir, 'index.json'))); NT = len(I['target_leaves']); NONE = I['none']; st = json.load(open(os.path.join(kdir, 'stats.json')))
     have = lambda c: os.path.exists(os.path.join(cdir, c + '.npz')); N = E('NSCAN', 0)
