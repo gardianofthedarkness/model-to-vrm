@@ -1755,3 +1755,15 @@ outside the held-out cone, so direction no longer matters; they stay well below 
 The elf (`t5_long_elf`, picture `t5_long_elf/elf_long.png`, private): arm bones are continuous along both arms,
 legs are clean, and 11% of her shell volume is now read as cover, concentrated at the top and back of the head
 (her hair), so the skull is head-sized instead of filling the hair. Not judged by the user yet.
+
+Per tissue on the 156 turned test arm crops (same truth in all runs, paired, bootstrap over scans; `judge_t5.py`):
+
+| tissue | Dice: control → small → big | surface distance mm: control → small → big |
+|---|---|---|
+| bone | 0.575 → 0.618 → **0.721** | 4.93 → 4.36 → **2.91** |
+| muscle | 0.620 → 0.631 → **0.717** | 4.57 → 4.41 → **3.44** |
+| fat | 0.719 → 0.725 → **0.781** | 2.36 → 2.33 → **1.91** |
+
+Every gain of the big run over the small one is outside the bootstrap interval (bone +0.103 [+0.092, +0.114],
+muscle +0.086 [+0.073, +0.100], fat +0.055 [+0.049, +0.061]). Bone and muscle come in fewer pieces (bone 148 →
+123, muscle 271 → 204); fat in slightly more (404 → 429). Soft organ in arm crops stays unusable (Dice 0.08).
