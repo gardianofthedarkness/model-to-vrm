@@ -1692,3 +1692,28 @@ measures, 1.50 m tall in shoes, 48 litres with hair and clothes, 15,444 tokens, 
 2. ~~Body coordinates as the rotated positions~~ Decided 2026-12-09: grid positions only; A1 has two arms (`u`, `r`).
 3. **Order against the head and body merge.** A1–A7 run on today's body codes while U2–U4 are prepared; the long 300M run waits for
    both. Agree?
+
+## 4j. Plain-structure direction, stage one: five tissues (2026-12-13/14)
+
+User direction: generate the plain structure (tissue shells), leave naming to a later labeller. Stage one keeps only
+bone, muscle (tendon inside), air (lungs only: no gut-gas unit in the cache), fat, soft organ. The merge is a copy
+(`body_tissue5_v1`, `body_tissue5.py`); original labels untouched. Same recipe as the v9_turn2 control
+(`30m:rhyT30`, 14k steps, turn_v2 arms re-cut from the copy), queue steps t5_ae, t5_codes, t5_turn_prep, t5_flow,
+t5_elf, v9_turn2_keep. Colab L4, about 10.6 units.
+
+Autoencoder gate (20 validation scans, shell error mm, five-tissue vs 51-unit merged): bone 0.09 vs 0.16, muscle
+0.08 vs 0.14, fat 0.10 vs 0.14, soft organ 0.15 vs 0.22, air 0.13 vs 0.21; bone and muscle piece counts at truth.
+
+Generator, 156 turned test arm crops, both read as tissues (control -> five tissues, paired bootstrap over scans):
+
+| tissue | Dice | shell error mm | pieces |
+|---|---|---|---|
+| bone | 0.575 -> 0.618 (+0.043 [+0.035, +0.052]) | 4.93 -> 4.36 (-0.57 [-0.82, -0.37]) | 195 -> 148 |
+| muscle | 0.620 -> 0.631 (+0.011, noise) | 4.57 -> 4.41 (noise) | 236 -> 271 (worse) |
+| fat | 0.719 -> 0.725 (noise) | 2.36 -> 2.33 (noise) | 511 -> 404 |
+| soft organ (little in arm crops) | 0.033 -> 0.043 | 21.4 -> 23.3 | 327 -> 192 |
+
+Reading: a real but modest gain on bone and fewer stray pieces; muscle and fat unchanged. Naming was not the main
+limit at this size: shell error stays 2-4 mm against an autoencoder ceiling of 0.14-0.17 mm, so the generator
+itself (size, steps) is the limit. Elf: cleaner pelvis, ribs and leg bones than the control; arms similar.
+Not tested here: hair/cloth masking, whole-body windows by tissue, a bigger model.
