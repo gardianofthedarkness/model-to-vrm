@@ -1736,3 +1736,22 @@ scans); the fine-tune needs a 20 GB card and a high-memory runtime (a T4 fails e
 (clean Dice 0.988 vs 0.987 before). Turned copies were encoded on a T4 (codes differ from the stored ones by
 0.015 of the spread, half-precision arithmetic). Profiling, 500 steps: 0.354 s/step, peak 35.7 GB.
 From this run on the queue is started through the Colab CLI (`notebooks/colab_cli`).
+
+**Result (2026-12-14, `t5_long`, 373 min on the G4, 0.369 s/step with evaluations, peak 37.2 GB, about 78 units
+with the fine-tune and profiling).** Held-out sampled Dice by step: 0.730 (10k), 0.773 (20k), 0.795 (30k),
+0.816 (40k), 0.822 (50k), 0.826 (60k); held-out loss 0.374 and nearly flat over the last 20k steps.
+
+| run (five tissues read out) | steps | held-out Dice, 130 windows | stray pieces (truth 321) | turned test arms, in / out of cone |
+|---|---|---|---|---|
+| named-unit control `v9_turn2_keep` (30M) | 14k | 0.527 | 1625 | 0.424 / 0.433 |
+| small five-tissue `t5_flow` (30M) | 14k | 0.738 | 1096 | 0.564 / 0.574 |
+| big retrain `t5_long` (300M) | 60k | **0.808** | **738** | **0.633 / 0.636** |
+
+By region: head 0.819, thorax 0.787, lumbar 0.781, pelvis 0.846, femur 0.846 (autoencoder ceiling 0.988).
+Covered copies (57 held-out): Dice 0.802 against 0.808 on the same scans uncovered, so the cover costs 0.006;
+7.2% of the cover volume is still decoded as tissue (autoencoder 0.3%). Turned arms score the same inside and
+outside the held-out cone, so direction no longer matters; they stay well below the trunk (0.63 against 0.81).
+
+The elf (`t5_long_elf`, picture `t5_long_elf/elf_long.png`, private): arm bones are continuous along both arms,
+legs are clean, and 11% of her shell volume is now read as cover, concentrated at the top and back of the head
+(her hair), so the skull is head-sized instead of filling the hair. Not judged by the user yet.
