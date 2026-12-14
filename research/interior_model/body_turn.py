@@ -23,15 +23,15 @@ from body_depth import outline_depth
 MIN_CM, MARGIN, CONE_DEG = 20.0, 3, 30.0
 
 
-def arm_targets(I):
+def arm_targets(I, limb='humerus'):
     """per side, which stored label values are the arm's bone (the unit 'bone humerus_<side>': the cache has no
     forearm unit, so it holds the whole arm's bones)"""
     NT = len(I['target_leaves']); lot = np.full(NT, -1, np.int64); names = I['leaf_names']
     for k, l in enumerate(I['leaves']): lot[l] = k
-    return {side: np.array([l >= 0 and names[l] == 'bone humerus_' + side for l in lot]) for side in ('left', 'right')}
+    return {side: np.array([l >= 0 and names[l] == 'bone %s_%s' % (limb, side) for l in lot]) for side in ('left', 'right')}
 
 
-def arms(z, segs, I):
+def arms(z, segs, I, limb='humerus'):
     """[(side, token indices, direction (3,), length cm)] per real arm: the largest connected piece (26-neighbours) of
     the arm's bone, kept when it is at least MIN_CM long (1st to 99th percentile along its main direction). Tokens =
     those holding that piece; direction = its main direction, from the end nearer the girdle (else the thorax, else
@@ -41,21 +41,22 @@ def arms(z, segs, I):
     nodes = z['nodes']; idx = z['idx'].astype(np.int64); cen = (idx * F + (F - 1) / 2.0) * MM; out = []
     v = np.minimum(nodes, len(I['target_leaves']) - 1); known = nodes != I['none']; key = {tuple(t): k for k, t in enumerate(idx.tolist())}
     sk = {segs[int(r[0])]: r[1:4] * 10.0 for r in z['skel']}
-    for side, tb in arm_targets(I).items():
+    root = 'girdle_' if limb == 'humerus' else None                                      # limb='femur' (2026-12-14): the leg's bone unit, from the pelvis outwards
+    for side, tb in arm_targets(I, limb).items():
         m = tb[v] & known
         if m.sum() < 64: continue
         lab, n = ndi.label(m, np.ones((3, 3, 3), bool)); j = int(np.bincount(lab.ravel())[1:].argmax()) + 1
         p = np.argwhere(lab == j); q = p * MM; c = q.mean(0); d = np.linalg.svd(q - c, full_matrices=False)[2][0]; s = (q - c) @ d
         s0, s1 = np.percentile(s, [1, 99]); ln = float(s1 - s0) / 10.0
         if ln < MIN_CM: continue
-        ref = sk.get('girdle_' + side, sk.get('thorax', cen.mean(0))); e0, e1 = c + d * s0, c + d * s1
+        ref = sk.get('girdle_' + side, sk.get('thorax', cen.mean(0))) if root else sk.get('pelvis', sk.get('lumbar', cen.mean(0))); e0, e1 = c + d * s0, c + d * s1
         if np.linalg.norm(e1 - ref) < np.linalg.norm(e0 - ref): d = -d
         ii = np.array(sorted({key[t] for t in map(tuple, np.unique(p // F, axis=0).tolist()) if t in key}), np.int64)
         if len(ii) >= 8: out.append((side, ii, d, ln))
     return out
 
 
-def arm_frames(z, segs, I):
+def arm_frames(z, segs, I, limbs=('humerus',)):
     """the scan's segment frames and per-token frame coordinates, with each arm's frame (arms above) rebuilt from the
     arm itself: the cache's humerus frame is the bone's principal axes, which on a cut or bent arm point anywhere
     (within 30 degrees of the arm in a quarter of 110 arms, either way round). Long axis = the arm's direction, from
@@ -63,11 +64,11 @@ def arm_frames(z, segs, I):
     lies left-right); second = long x first. Origin as the cache's. Returns (skel, segpos in cm)."""
     idx = z['idx'].astype(np.int64); cen = (idx * F + (F - 1) / 2.0) * MM; skel = z['skel'].astype(np.float32).copy(); segpos = z['segpos'].astype(np.float32).copy()
     seg = z['seg']
-    for side, ii, d, ln in arms(z, segs, I):
+    for limb, side, ii, d, ln in [(lb,) + a for lb in limbs for a in arms(z, segs, I, lb)]:
         ref = np.array([0.0, 1.0, 0.0]) if abs(d[0]) > abs(d[1]) and abs(d[0]) > abs(d[2]) else np.array([1.0, 0.0, 0.0])   # left-right, unless the arm itself runs mostly left-right
         e1 = ref - (ref @ d) * d; e1 /= np.linalg.norm(e1); A = np.stack([e1, np.cross(d, e1), d])
         for r in skel:
-            if segs[int(r[0])] == 'humerus_' + side: k = seg == int(r[0]); r[4:13] = A.ravel(); segpos[k] = (cen[k] - r[1:4] * 10.0) @ A.T / 10.0
+            if segs[int(r[0])] == limb + '_' + side: k = seg == int(r[0]); r[4:13] = A.ravel(); segpos[k] = (cen[k] - r[1:4] * 10.0) @ A.T / 10.0
     return skel, segpos
 
 
@@ -87,7 +88,7 @@ def draw_turn(rng, d, cone, deg=None):
         if in_cone(R @ d, deg) == cone: return R
 
 
-def turned(z, ii, R, segs, I):
+def turned(z, ii, R, segs, I, frames=None):
     """one arm crop turned by R -> dict in the body cache's form plus dep, foot (body_depth) and the turn itself"""
     nodes = z['nodes']; idx = z['idx'].astype(np.int64); G = np.array(nodes.shape) // F; none, outside = I['none'], I['outside']
     lo = np.maximum(idx[ii].min(0) - MARGIN, 0); hi = np.minimum(idx[ii].max(0) + 1 + MARGIN, G)
@@ -117,7 +118,7 @@ def turned(z, ii, R, segs, I):
     c_src = (lo * F + cs + 0.5) * MM - 0.5 * MM; c_dst = cd * MM; cen = (tok * F + (F - 1) / 2.0) * MM
     back = (cen - c_dst) @ R + c_src                                                     # each new token centre in the scan's mm
     scen = (idx * F + (F - 1) / 2.0) * MM; seg = z['seg'][cKDTree(scen).query(back)[1]].astype(np.int8)
-    skel = arm_frames(z, segs, I)[0].astype(np.float64); segpos = np.zeros((len(tok), 3), np.float32)
+    skel = (frames if frames is not None else arm_frames(z, segs, I)[0]).astype(np.float64); segpos = np.zeros((len(tok), 3), np.float32)
     for r in skel:
         o = (r[1:4] * 10.0 - c_src) @ R.T + c_dst; A = r[4:13].reshape(3, 3) @ R.T; r[1:4] = o / 10.0; r[4:13] = A.ravel()
         k = seg == int(r[0]); segpos[k] = (cen[k] - o) @ A.T / 10.0

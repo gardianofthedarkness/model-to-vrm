@@ -36,17 +36,19 @@ def _one(a):
     za = z
     if G['adir']:
         with np.load(os.path.join(G['adir'], c + '.npz')) as q: za = dict(z, nodes=q['nodes'])
-    for side, ii, d, ln in bt.arms(za, segs, G['Ia']):
-        nat = nat or bt.in_cone(d)
+    ALL = os.environ.get('TRAIN_ALL') == '1'; LIMBS = ('humerus', 'femur') if os.environ.get('LEGS') == '1' and split == 'train' and held >= 0 else ('humerus',)   # TRAIN_ALL: training copies in every direction (no held-out region: the final recipe); LEGS: training scans' legs too
+    fr = bt.arm_frames(za, segs, G['Ia'])[0]                                               # the arms' frames from the labels that can locate them; a leg keeps the cache's femur frame
+    for limb, side, ii, d, ln in [(lb,) + a for lb in LIMBS for a in bt.arms(za, segs, G['Ia'], lb)]:
+        nat = nat or (bt.in_cone(d) and not ALL and limb == 'humerus')
         if split == 'train' and held < 0: rows[side] = None; continue                # first pass: which training scans hold an arm
         plan = [False] * ktrain if split == 'train' else [True] * kval + [False] * kval
         for k, cone in enumerate(plan):
-            name = '%s~%s~t%d' % (c, side[0], k); f = os.path.join(G['out'], name + '.npz'); R = bt.draw_turn(rng, d, cone)
+            name = '%s~%s~t%d' % (c, side[0] if limb == 'humerus' else 'leg' + side[0], k); f = os.path.join(G['out'], name + '.npz'); R = bt.random_turn(rng) if ALL and split == 'train' else bt.draw_turn(rng, d, cone)
             if not os.path.exists(f) and not os.path.exists(f + '.cpu.npz'):
-                T = bt.turned(z, ii, R, segs, I)
+                T = bt.turned(z, ii, R, segs, I, fr)
                 if len(T['idx']) < 16: continue
                 np.savez_compressed(f + '.cpu.tmp.npz', **T); os.replace(f + '.cpu.tmp.npz', f + '.cpu.npz')
-            rows[name] = dict(scan=c, side=side, cone=bool(cone), dir=[round(float(x), 4) for x in R @ d], cm=round(ln, 1), split=split)
+            rows[name] = dict(scan=c, limb=limb, side=side, cone=bool(cone), dir=[round(float(x), 4) for x in R @ d], cm=round(ln, 1), split=split)
     return c, rows, nat
 
 if __name__ == '__main__':

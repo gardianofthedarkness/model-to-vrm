@@ -27,11 +27,13 @@ def work(a):
     """one case: its covered copies (no codes yet) -> tmp files; returns what the main process needs"""
     case, n, cdir, out, M, pad, val = a
     import body_covers as bc
+    from body_depth import outline_depth
     I = json.load(open(os.path.join(cdir, 'index.json'))); z = np.load(os.path.join(cdir, case + '.npz'))
     B = bc.Body(z['nodes'], I['outside'], I['none'], pad, z['idx'], z['seg'], I['segments']); res = []
     for k in range(n):
         rng = np.random.default_rng([zlib.crc32(case.encode()), k])
         d, cover, kinds = bc.covered_copy(B, z, rng, M)
+        dep, foot = outline_depth((B.body | cover)[::2, ::2, ::2], d['idx']); d['dep'] = dep.astype(np.float16); d['foot'] = foot.astype(np.float16)   # depth below the covered outline: what a clothed character's input gives
         if val: d['cover'] = np.packbits(cover); d['shape'] = np.array(cover.shape)
         f = os.path.join(out, '%s~c%d' % (case, k)); np.savez_compressed(f + '.tmp.npz', **d); os.replace(f + '.tmp.npz', f + '.npz')
         res.append(dict(copy='%s~c%d' % (case, k), kinds=kinds, cover_litres=round(float(cover.sum()) * 8e-6, 3), tokens=int(len(d['idx'])), cached_tokens=int(len(z['idx']))))
@@ -41,7 +43,7 @@ if __name__ == '__main__':
     repo = sys.argv[1] if len(sys.argv) > 1 else None; LOCAL = os.environ.get('LOCAL'); C_ = os.environ.get('COMMIT', 'main'); OUT = E('OUT', 'cov_v1'); os.makedirs(OUT, exist_ok=True)
     if not os.environ.get('CODE_DIR'):
         os.makedirs('code/data', exist_ok=True); raw = 'https://raw.githubusercontent.com/gardianofthedarkness/model-to-vrm/%s/research/interior_model/' % C_
-        for f in ('tvae.py', 'body_ae.py', 'body_covers.py', 'jobs/t3_encode_job.py', 'data/cover_measure_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
+        for f in ('tvae.py', 'body_ae.py', 'body_covers.py', 'body_cache.py', 'body_depth.py', 'jobs/t3_encode_job.py', 'data/cover_measure_v1.json'): urllib.request.urlretrieve(raw + f, 'code/' + os.path.basename(f) if f.startswith('jobs/') else 'code/' + f)
         os.environ['CODE_DIR'] = os.path.abspath('code')
     sys.path.insert(0, os.environ['CODE_DIR'])
     M = json.load(open(os.path.join(os.environ['CODE_DIR'], 'data', 'cover_measure_v1.json')))

@@ -198,11 +198,11 @@ def arm_main(arm, sp, out):
     DY, DQ = 'y' in flags, 'q' in flags; GRP = 'v' in flags; assert not GRP or (DY and 'r' in flags), 'v groups rhy windows: needs r and y'; SKE = 'e' in flags; LOOP = 'l' in flags; assert SKE or not LOOP, 'l loops the sketch pass: needs e'
     SFULL, GUID = 'F' in flags, 'G' in flags; assert SKE or not (SFULL or GUID), 'F and G change the sketch pass: need e'; assert not (LOOP and GUID), 'G is not built for looped sketches'; GDROP = E('GDROP', 0.1)
     assert not (SKE and (MK or BC or CS or DQ or LF or AL or DL or 's' in flags)), 'e is built for plain windows (with r, h, y)'
-    assert not ((DY or DQ) and (MK or BC or CS or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
+    assert not ((DY or DQ) and (MK or BC or (CS and DQ) or 's' in flags)), 'y and q are built for plain windows (and e)'; assert not (DY and 'r' not in flags), 'y is a rotary axis: needs r'
     DEP = np.load(sp['depth']) if (DY or DQ) else None
     BQ = 'Q' in flags; BF = 'D' in flags or BQ; TS = int(re.search(r'T(\d+)', flags).group(1)) / 100 if re.search(r'T(\d+)', flags) else 0.0; TURN = sp.get('turn')
     assert not BF or ('r' in flags and not (SKE or GRP or DQ or BC or MK or 's' in flags)), 'D turns the rotary positions of plain windows: needs r, not with e, v, q, b, m or s'
-    assert not TS or (TURN and not (SKE or GRP or DQ or BC or MK or LF or AL or DL or CS or HS or 's' in flags or 'w' in flags)), 'T draws plain windows from turned crops: needs TURN, plain windows only'
+    assert not TS or (TURN and not (SKE or GRP or DQ or BC or MK or LF or AL or DL or HS or 's' in flags or 'w' in flags)), 'T draws plain windows from turned crops: needs TURN, plain windows only'
     MX = 'M' in flags; assert not MX or (DY and not (SKE or GRP or DQ)), 'M is a rotary axis for rhy windows: needs r and y, not with e, v or q'; MFIT = []
     def add_depth(sc, c):
         """A11: depth below the skin and nearest skin point per token (units of cen); skeleton tokens take the nearest token's"""
@@ -243,7 +243,10 @@ def arm_main(arm, sp, out):
     def load_scan(c):
         z = np.load(os.path.join(cdir, c + '.npz')); k = np.load(os.path.join(kdir, c + '.npz'))
         z = {q: z[q] for q in z.files if q != 'nodes' or LF or AL or TURN}
-        if TURN: import body_turn; z['skel'], z['segpos'] = body_turn.arm_frames(z, segs, I)          # plan v9 4i: the arms' frames from the arm itself, as in the turned crops
+        if TURN and sp.get('armc'):                                                       # a merged cache (five tissues) cannot locate the arms: their labels from the cache it was merged from
+            import body_turn
+            with np.load(os.path.join(sp['armc'], c + '.npz')) as za: z['skel'], z['segpos'] = body_turn.arm_frames(dict(z, nodes=za['nodes']), segs, json.load(open(os.path.join(sp['armc'], 'index.json'))))
+        elif TURN: import body_turn; z['skel'], z['segpos'] = body_turn.arm_frames(z, segs, I)          # plan v9 4i: the arms' frames from the arm itself, as in the turned crops
         sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, k['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = k['flag']; sc.case = c
         if LF: sc.det = det_of(c, z)
         if AL: sc.al = token_features(ae, z['nodes'], z['idx'], NT, NONE, dev=dev, amp=AMP)    # alignment targets, one feature vector per token
@@ -265,7 +268,11 @@ def arm_main(arm, sp, out):
             try: z = np.load(f); assert 'tok' in z.files, 'no codes'
             except Exception as ex: log(arm, 'skipping unreadable copy', os.path.basename(f), type(ex).__name__, ex); continue
             sc = Scan({q: z[q] for q in ('idx', 'feat', 'shell', 'seg', 'segpos', 'skel')}, z['tok'].astype(np.float32), mean, std, I['scans'][c], len(segs)); sc.flag = np.zeros(len(sc.idx), bool)
-            sc.name = os.path.basename(f)[:-4]; out.append(fit_feat(sc))
+            sc.name = os.path.basename(f)[:-4]
+            if DEP is not None:                                                           # c with y (2026-12-14): the copy's own depth, below its covered outline (c3_prep_job)
+                from scipy.spatial import cKDTree
+                sc.dep = z['dep'].astype(np.float32); sc.kdep = sc.dep[cKDTree(sc.cen).query(sc.skel[:, 1:4] / 10.0)[1]] if len(sc.skel) else np.zeros(0, np.float32)
+            out.append(fit_feat(sc))
         return out
     TIX = json.load(open(os.path.join(TURN, 'index.json'))) if TURN else None
     if TS: n0 = len(tr); tr = [c for c in tr if c not in set(TIX['natural_cone']) | set(TIX['held'])]; log(arm, 'training scans left out: own arm in the held-out cone %d, arm scans held out for the test %d (of %d training scans)' % (len(TIX['natural_cone']), len(TIX['held']), n0))
@@ -789,7 +796,7 @@ if __name__ == '__main__':
     if LOCAL: cdir, kdir, aef = LOCAL, E('LOCAL_CODES', ''), E('AE', ''); depf = E('LOCAL_DEPTH', '') or None
     else:
         from huggingface_hub import snapshot_download, hf_hub_download
-        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []) + ([os.environ['TURN'] + '/*'] if os.environ.get('TURN') else []), max_workers=16)
+        root = snapshot_download(repo, repo_type='dataset', allow_patterns=[CACHE + '/*', CODES + '/*'] + ([os.environ['COV'] + '/*'] if os.environ.get('COV') else []) + ([os.environ['TURN'] + '/*'] if os.environ.get('TURN') else []) + ([os.environ['ARM_CACHE'] + '/*'] if os.environ.get('ARM_CACHE') else []), max_workers=16)
         cdir, kdir = os.path.join(root, CACHE), os.path.join(root, CODES); aef = hf_hub_download(repo, E('AE', 't2_ae/8_set_rk8/ae.pt'), repo_type='dataset')
         depf = hf_hub_download(repo, os.environ['DEPTH'], repo_type='dataset') if os.environ.get('DEPTH') else None
     st = json.load(open(os.path.join(kdir, 'stats.json')))
@@ -809,7 +816,8 @@ if __name__ == '__main__':
             except Exception as ex: log('re-download failed', f, type(ex).__name__)
         log('covered copies checked', len(os.listdir(covd)), 'unreadable or without codes', len(bad), bad[:5])
     turnd = (E('LOCAL_TURN', '') if LOCAL else os.path.join(root, os.environ['TURN'])) if os.environ.get('TURN') else None
-    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, turn=turnd, depth=depf, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
+    armc = (E('ARM_CACHE_DIR', '') if LOCAL else os.path.join(root, os.environ['ARM_CACHE'])) if os.environ.get('ARM_CACHE') else None
+    json.dump(dict(cdir=cdir, kdir=kdir, aef=aef, codes=CODES, cov=covd, turn=turnd, armc=armc, depth=depf, train=tr, val=va), open(os.path.join(OUT, 'split.json'), 'w'))
     arms = E('ARMS', '30m,30m:f,30m:w,30m:p,100m,300m').split(','); log('train', len(tr), 'val', len(va), 'arms', arms)
     done = set(); fl_ = []
     if repo and not LOCAL:
