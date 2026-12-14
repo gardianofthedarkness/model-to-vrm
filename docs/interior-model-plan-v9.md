@@ -1717,3 +1717,22 @@ Reading: a real but modest gain on bone and fewer stray pieces; muscle and fat u
 limit at this size: shell error stays 2-4 mm against an autoencoder ceiling of 0.14-0.17 mm, so the generator
 itself (size, steps) is the limit. Elf: cleaner pelvis, ribs and leg bones than the control; arms similar.
 Not tested here: hair/cloth masking, whole-body windows by tissue, a bigger model.
+
+Flaw in that comparison, found 2026-12-14: on the merged cache the arm-bone unit no longer exists, so the
+five-tissue run took the cache's weaker humerus frames for turned crops and plain scans, while the control rebuilt
+arm frames from its labels. The handicap was on the five-tissue side, so the gain above is a lower bound. Fixed
+with `ARM_CACHE` (frames from the original labels).
+
+### 4k. Five tissues, big retrain (option A, user go 2026-12-14)
+
+Recipe `300m:rhyc50T30`, 60,000 steps from scratch, G4 (96 GB): half the windows from covered copies (hair/cloth
+masking, `cov_t5`: 2,205 copies with their own depth; 22 unreadable ones are skipped), 30% of the rest from turned
+limb crops (`turn_t5c`: 264 arm and 248 leg training copies drawn in every direction, plus the 156 test arm copies
+of turn_v2 unchanged), no sketch pass, decoder fine-tuned on noised codes (`t5_ae_nz`, NOISE_REL 0.2025 reused
+from the 51-unit measurement). Queue steps t5_dec_ft4, t5_cov, t5_turn_all2, t5_long_smoke, t5_long, t5_long_elf.
+
+Preparation notes: the first leg run listed arm scans only and made no leg crop (fixed: 36 leg-only training
+scans); the fine-tune needs a 20 GB card and a high-memory runtime (a T4 fails either way); its gate passed
+(clean Dice 0.988 vs 0.987 before). Turned copies were encoded on a T4 (codes differ from the stored ones by
+0.015 of the spread, half-precision arithmetic). Profiling, 500 steps: 0.354 s/step, peak 35.7 GB.
+From this run on the queue is started through the Colab CLI (`notebooks/colab_cli`).
