@@ -1056,10 +1056,10 @@
    }
   },
   {
-   "id": "t5_dec_ft3",
-   "note": "rerun of t5_dec_ft (2026-12-14): the first run's training process died within minutes on a standard-memory T4 and left no weights; needs a high-memory runtime (the L4 one trained the five-tissue autoencoder on the same 2,000 scans)",
+   "id": "t5_dec_ft4",
+   "note": "rerun of t5_dec_ft (2026-12-14): the fine-tune needs more than a T4 holds (run 1 and 2: out of main memory on a standard T4; run 3: out of GPU memory at 15 GB on a high-memory T4). 20 GB or more, as v9_dec_ft",
    "job": "t1_ae_job.py",
-   "min_gb": 14,
+   "min_gb": 20,
    "env": {
     "CACHE": "body_tissue5_v1",
     "OUT": "t5_ae_nz",
@@ -1098,7 +1098,7 @@
   {
    "id": "t5_long_smoke",
    "after": [
-    "t5_dec_ft3",
+    "t5_dec_ft4",
     "t5_cov",
     "t5_turn_all2"
    ],
