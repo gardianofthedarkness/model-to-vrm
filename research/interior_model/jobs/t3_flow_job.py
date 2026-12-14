@@ -744,7 +744,7 @@ def arm_main(arm, sp, out):
             log(arm, 'step %d held-out loss %.4f | sampled Dice %.3f, coarse %.3f (autoencoder %.3f) | RAM %.1f GB' % (step, vhist[-1][1], sm['all']['dice'] or 0, sm['all'].get('dice_coarse') or 0, sm['all']['dice_ae'] or 0, ram())); save(step)
             if LF: log(arm, 'step %d pieces %.0f (autoencoder on true codes %.0f, truth %.0f) | detail from true codes: Dice %.3f, pieces %.0f' % (step, sm['all']['pieces'], sm['all']['pieces_ae'], sm['all']['pieces_truth'], sm['all']['true_detail_dice'], sm['all']['true_detail_pieces']))
     if os.environ.get('GEN_CHAR'):                                                        # generate only: a character's whole body (elf_body.py input), no training or scoring
-        gen_char(os.environ['GEN_CHAR'], whole, add_depth, fit_feat, ae, out, mean, std, segs, dev, AMP, log, arm); return
+        gen_char(os.environ['GEN_CHAR'], whole, add_depth, lambda s_: fit_feat(canon(s_, 'char')), ae, out, mean, std, segs, dev, AMP, log, arm); return
     save(S); res, summ, kept = sample_eval(va[:E('NFINAL', len(va))], keep=True)   # NFINAL: fewer final scans (smoke only)
     np.savez_compressed(os.path.join(out, 'samples.npz'), **kept)
     cv = [c for c in va[:E('NFINAL', len(va))] if c in VC]; EXTRA = {}

@@ -838,6 +838,33 @@
     "ARMS": "30m:rhyT30,30m:rhyQT30",
     "OUT": "v9_turn2"
    }
+  },
+  {
+   "id": "v9_turn2_elf",
+   "note": "the elf through the two 30M arms of v9_turn2 (control with turned arm crops, and Q), generate only (GEN_CHAR); do turned crops alone change her arm bones; 2026-12-13",
+   "job": "t3_flow_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_units_v1",
+    "CODES": "codes_t2u",
+    "AE": "t2u_ae_nz/8_set_rk8n/ae.pt",
+    "DEPTH": "body_depth_v1/depth.npz",
+    "HEAVY": "v9_checks/ladder.json",
+    "TURN": "turn_v2",
+    "STEPS": "14000",
+    "PAR": "2",
+    "REGIONS": "head,thorax,lumbar,pelvis,femur",
+    "W": "4000",
+    "B": "4",
+    "CKPT": "0",
+    "EVAL": "2000",
+    "ARMS": "30m:rhyT30,30m:rhyQT30",
+    "OUT": "v9_turn2_elf",
+    "INIT_FROM": "v9_turn2/%s/flow.pt",
+    "GEN_CHAR": "elf_body",
+    "WHOLE_MODE": "indep",
+    "SEED": "0"
+   }
   }
  ]
 }
