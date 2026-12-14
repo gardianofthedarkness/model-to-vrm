@@ -1056,11 +1056,51 @@
    }
   },
   {
+   "id": "t5_dec_ft2",
+   "note": "rerun of t5_dec_ft (2026-12-14): the first run's training process died within minutes on a standard-memory T4 and left no weights; needs a high-memory runtime (the L4 one trained the five-tissue autoencoder on the same 2,000 scans)",
+   "job": "t1_ae_job.py",
+   "min_gb": 14,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "OUT": "t5_ae_nz",
+    "ARMS": "8:set:r8n",
+    "INIT": "t5_ae/8_set_r8/ae.pt",
+    "NOISE_REL": "0.2025",
+    "LR": "1e-4",
+    "PAR": "1",
+    "NTRAIN": "2000",
+    "NVAL": "57",
+    "STEPS": "6000",
+    "VAL_CROPS": "64",
+    "SCORE": "0",
+    "SPLIT": "t2u_ae/split.json"
+   }
+  },
+  {
+   "id": "t5_turn_all2",
+   "note": "rerun of t5_turn_all with leg-only scans in the job list (the first run listed arm scans only: 420 arm copies, no leg crop)",
+   "job": "turn_prep_job.py",
+   "min_gb": 12,
+   "env": {
+    "CACHE": "body_tissue5_v1",
+    "ARM_CACHE": "body_units_v1",
+    "CODES": "codes_t5",
+    "AE": "t5_ae/8_set_r8/ae.pt",
+    "OUT": "turn_t5c",
+    "KTRAIN": "4",
+    "KVAL": "3",
+    "PAR": "6",
+    "CONE": "60",
+    "TRAIN_ALL": "1",
+    "LEGS": "1"
+   }
+  },
+  {
    "id": "t5_long_smoke",
    "after": [
-    "t5_dec_ft",
+    "t5_dec_ft2",
     "t5_cov",
-    "t5_turn_all"
+    "t5_turn_all2"
    ],
    "note": "five-tissue big retrain, option A (user go 2026-12-14): 500-step profiling run of 300m:rhyc50T30 on the big card: s/step, peak memory, one check",
    "job": "t3_flow_job.py",
@@ -1070,7 +1110,7 @@
     "CODES": "codes_t5",
     "AE": "t5_ae_nz/8_set_r8n/ae.pt",
     "ARM_CACHE": "body_units_v1",
-    "TURN": "turn_t5b",
+    "TURN": "turn_t5c",
     "COV": "cov_t5",
     "ARMS": "300m:rhyc50T30",
     "DEPTH": "body_depth_v1/depth.npz",
@@ -1104,7 +1144,7 @@
     "CODES": "codes_t5",
     "AE": "t5_ae_nz/8_set_r8n/ae.pt",
     "ARM_CACHE": "body_units_v1",
-    "TURN": "turn_t5b",
+    "TURN": "turn_t5c",
     "COV": "cov_t5",
     "ARMS": "300m:rhyc50T30",
     "DEPTH": "body_depth_v1/depth.npz",
@@ -1136,7 +1176,7 @@
     "CODES": "codes_t5",
     "AE": "t5_ae_nz/8_set_r8n/ae.pt",
     "ARM_CACHE": "body_units_v1",
-    "TURN": "turn_t5b",
+    "TURN": "turn_t5c",
     "COV": "cov_t5",
     "ARMS": "300m:rhyc50T30",
     "DEPTH": "body_depth_v1/depth.npz",

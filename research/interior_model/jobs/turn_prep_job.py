@@ -36,11 +36,11 @@ def _one(a):
     za = z
     if G['adir']:
         with np.load(os.path.join(G['adir'], c + '.npz')) as q: za = dict(z, nodes=q['nodes'])
-    ALL = os.environ.get('TRAIN_ALL') == '1'; LIMBS = ('humerus', 'femur') if os.environ.get('LEGS') == '1' and split == 'train' and held >= 0 else ('humerus',)   # TRAIN_ALL: training copies in every direction (no held-out region: the final recipe); LEGS: training scans' legs too
+    ALL = os.environ.get('TRAIN_ALL') == '1'; LIMBS = ('humerus', 'femur') if os.environ.get('LEGS') == '1' and split == 'train' else ('humerus',)   # TRAIN_ALL: training copies in every direction (no held-out region: the final recipe); LEGS: training scans' legs too
     fr = bt.arm_frames(za, segs, G['Ia'])[0]                                               # the arms' frames from the labels that can locate them; a leg keeps the cache's femur frame
     for limb, side, ii, d, ln in [(lb,) + a for lb in LIMBS for a in bt.arms(za, segs, G['Ia'], lb)]:
         nat = nat or (bt.in_cone(d) and not ALL and limb == 'humerus')
-        if split == 'train' and held < 0: rows[side] = None; continue                # first pass: which training scans hold an arm
+        if split == 'train' and held < 0: rows[limb + '~' + side] = None; continue   # first pass: which training scans hold an arm (or, with LEGS, a leg)
         plan = [False] * ktrain if split == 'train' else [True] * kval + [False] * kval
         for k, cone in enumerate(plan):
             name = '%s~%s~t%d' % (c, side[0] if limb == 'humerus' else 'leg' + side[0], k); f = os.path.join(G['out'], name + '.npz'); R = bt.random_turn(rng) if ALL and split == 'train' else bt.draw_turn(rng, d, cone)
@@ -75,10 +75,11 @@ if __name__ == '__main__':
     if N: tr, va = tr[:N], va[:N]
     ONLY = [c for c in os.environ.get('ONLY', '').split(',') if c]
     if ONLY: tr = [c for c in tr if c in ONLY]; va = [c for c in va if c in ONLY]
-    with ProcessPoolExecutor(E('PAR', 4), initializer=_init, initargs=(cdir, CD, OUT)) as ex: armed = sorted(c for c, rows, _ in ex.map(_one, [(c, 'train', 0, 0, -1) for c in tr], chunksize=4) if rows)
+    with ProcessPoolExecutor(E('PAR', 4), initializer=_init, initargs=(cdir, CD, OUT)) as ex: first = {c: rows for c, rows, _ in ex.map(_one, [(c, 'train', 0, 0, -1) for c in tr], chunksize=4) if rows}
+    armed = sorted(c for c, r in first.items() if any(k.startswith('humerus') for k in r)); legged = sorted(c for c, r in first.items() if any(k.startswith('femur') for k in r) and c not in armed)   # LEGS: scans with a leg and no arm give leg crops too (2026-12-14: the first run listed arm scans only and made no leg crop)
     held = armed[::E('HOLD', 4)]                                                            # arms are rare (A16), validation has 2 scans with one: every HOLD-th training scan with an arm is held out for the test
-    log('training scans with an arm', len(armed), '| held out for the test', len(held), held[:6])
-    jobs = [(c, 'train', E('KTRAIN', 4), E('KVAL', 3), 0) for c in armed if c not in held] + [(c, 'val', E('KTRAIN', 4), E('KVAL', 3), 0) for c in held + va]
+    log('training scans with an arm', len(armed), '| with a leg and no arm', len(legged), '| held out for the test', len(held), held[:6])
+    jobs = [(c, 'train', E('KTRAIN', 4), E('KVAL', 3), 0) for c in armed + legged if c not in held] + [(c, 'val', E('KTRAIN', 4), E('KVAL', 3), 0) for c in held + va]
     log('scans: train %d val %d; processes %d' % (len(tr), len(va), E('PAR', 4))); copies = {}; nat = []
     with ProcessPoolExecutor(E('PAR', 4), initializer=_init, initargs=(cdir, CD, OUT)) as ex:
         for i, (c, rows, nc) in enumerate(ex.map(_one, jobs, chunksize=2)):
@@ -107,7 +108,7 @@ if __name__ == '__main__':
         if i % 200 == 0: log('encoded', i, 'of', len(copies), n, 'tokens', len(T['idx']))
     import body_turn as bt
     bt.CONE_DEG = float(os.environ.get('CONE', bt.CONE_DEG))
-    json.dump(dict(copies=copies, natural_cone=sorted(nat), held=held, arm_scans_train=armed, cone_deg=bt.CONE_DEG, min_cm=bt.MIN_CM, margin_tokens=bt.MARGIN, encoder_check=check, autoencoder=E('AE', 't2u_ae_nz/8_set_rk8n/ae.pt'),
+    json.dump(dict(copies=copies, natural_cone=sorted(nat), held=held, arm_scans_train=armed, leg_scans_train=legged, cone_deg=bt.CONE_DEG, min_cm=bt.MIN_CM, margin_tokens=bt.MARGIN, encoder_check=check, autoencoder=E('AE', 't2u_ae_nz/8_set_rk8n/ae.pt'),
                    tokens_train=int(sum(len(np.load(os.path.join(OUT, n + '.npz'))['idx']) for n, v in copies.items() if v['split'] == 'train'))), open(os.path.join(OUT, 'index.json'), 'w'), indent=1)
     if repo and not LOCAL:
         from huggingface_hub import HfApi

@@ -205,7 +205,7 @@ if __name__ == '__main__':
             for k in range(5):
                 try: HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='T1 arms %s' % ','.join(grp), ignore_patterns=['*.tmp']); break
                 except Exception as ex: log('upload retry', k, type(ex).__name__); time.sleep(60)
-    stop.set(); summ = {}
+    stop.set(); summ = {}; failed = [a for a in arms if a not in done and not os.path.exists(os.path.join(OUT, a.replace(':', '_'), 'result.json'))]
     for a in arms:
         f = os.path.join(OUT, a.replace(':', '_'), 'result.json')
         if os.path.exists(f): r = json.load(open(f)); summ[a] = {k: r[k] for k in ('set_acc_mean', 'leaf_acc_mean', 'dice_mean', 'nll_last500', 's_per_step', 'peak_gb')}
@@ -214,6 +214,7 @@ if __name__ == '__main__':
         from huggingface_hub import HfApi
         HfApi().upload_folder(folder_path=OUT, path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='T1 summary', ignore_patterns=['*.tmp'])
     log('SUMMARY', json.dumps(summ))
+    if failed: log('arms without a result (the step fails):', failed); sys.exit(1)
     if E('SCORE', 0):                                                                     # per-structure scores and pieces breakdown, here (the GPU machine), not locally
         names = [a.replace(':', '_') for a in todo if os.path.exists(os.path.join(OUT, a.replace(':', '_'), 'ae.pt'))]; senv = dict(os.environ, CACHE_DIR=cdir, AE_ROOT=os.path.abspath(OUT), SPLITS='val', OUTNAME='eval_val.json', WORKERS=str(os.cpu_count()))
         senv.pop('ARM', None); C_D = os.environ['CODE_DIR']
