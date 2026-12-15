@@ -1767,3 +1767,28 @@ Per tissue on the 156 turned test arm crops (same truth in all runs, paired, boo
 Every gain of the big run over the small one is outside the bootstrap interval (bone +0.103 [+0.092, +0.114],
 muscle +0.086 [+0.073, +0.100], fat +0.055 [+0.049, +0.061]). Bone and muscle come in fewer pieces (bone 148 →
 123, muscle 271 → 204); fat in slightly more (404 → 429). Soft organ in arm crops stays unusable (Dice 0.08).
+
+**User verdict (2026-12-15).** After the interactive elf page the user prefers the old named-unit 300M model
+(12 Dec elf) over `t5_long`, except for its arms. Next generator work therefore builds on the named-unit model
+and carries over two things from the five-tissue line: the turned-limb crops (arm fix) and the covered copies
+(hair and cloth read as cover). Both need re-encoding with the named-unit autoencoder. In elf pictures the true
+input shell outline is drawn behind every model's output.
+
+### 4l. ENHANCE.PET 1.6k: what it adds (2026-12-15, label archives only, no images yet)
+
+Mirror `enhance-pet-1.6k` (286 GB). Measured from the detail tables and the label archives
+(`enhance_prep/` in the private dataset: `bones.json`, `bones_summary.json`, `label_mapping.md`, `examples.png`).
+
+- Adults: 1,674 of 1,683 kept (4 under 18, 5 with no age dropped). AutoPET 1,010, Leipzig 384, Careggi 199,
+  UC Davis total-body 81.
+- Scanned length (median): AutoPET 0.98 m, Leipzig 0.98 m, Careggi 0.86 m, UC Davis 1.94 m.
+- Arms: at least one whole humerus in 1,363 scans; whole upper arm + forearm in 203 (hands too in 191).
+  Whole humeri are held up in about 85% of cases (the PET arms-up position) and down in 15%
+  (all 81 UC Davis scans, part of Careggi and Leipzig).
+- Legs: whole femur in 245 scans; femur + tibia + fibula in 219 (137 AutoPET, 81 UC Davis); feet in about 214.
+- Labels: bones everywhere (including hand, forearm, lower leg, foot), organs, heart and vessels, ten named
+  muscles. Body composition (fat, muscle) covers only an L3 slab. No skull, brain, bowel, breast, spinal cord
+  or whole-body muscle and fat: those units need TotalSegmentator on the CT, as for the current set.
+
+Whole = not touching the first or last slice and at least 0.8 of the median length of uncut bones of that kind
+(a reporting line, not a training value).
