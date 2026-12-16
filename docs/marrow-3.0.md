@@ -161,6 +161,13 @@ the limb outline, from four people (two arms up, two arms down).
 
 Four scans, judged by eye. Not a measurement.
 
+**[measured, 2026-12-16, later]** Fly-through of 14 people (`enhance_prep/fly_lowerleg.mp4`, `fly_forearm.mp4`;
+64 sections per segment, `stacks.py`). Lower leg: 14 of 14 line up from knee to ankle, tibia and fibula at the same
+places in every tile. Forearm: 7 of 14 clean; in 5 the other arm, the hand or the head lies in the section (arms
+up), and in 2 the forearm rests on the thigh (arms down), the outline merges with the body and the re-centring
+walks off into the trunk. So the lower leg is ready as a first training segment, and open problem 1 (cutting a
+limb free of its neighbours) decides the arms. Counted by eye on one frame at the halfway point.
+
 ## 6. Open problems
 
 1. **Cutting a limb free of its neighbours** (upper arm against chest or head; thighs against each other).
