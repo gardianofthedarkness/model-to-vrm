@@ -296,3 +296,72 @@ degrees of freedom. Our own true-DOF joint chain (2026-12-06) and her SOMA rig g
 by bone, so finger angles cannot be read from the labels as they are; 191 scans hold a whole arm with hand. Forearm
 twist can be measured from the labelled radius and ulna; not measured yet. Bent elbows in arms-up scans are often
 outside the field of view (section 9), which is a separate problem from the one above.
+
+## 12. First build (2026-12-16): leg chain, pixel model, section poses
+
+Code: `research/marrow3/`. Everything below is for the leg chain (hip, thigh, knee, lower leg) only.
+
+### 12.1 Section maker [measured]
+
+- `leg_chain.py`. From the bone labels: hip centre (sphere on the femur points nearest the pelvis), knee centre and
+  hinge axis (widest direction of the femur's far end), ankle (tibia's far end). Flesh is given to the bone it
+  reaches first through the body (watershed from the bones on a 4 mm grid), so the other leg and the trunk are
+  blanked. Frames use lateral and front on both sides, so a right leg comes out as the mirror image of a left one.
+- Output per leg: thigh stack (1.0 mm pixels) and lower-leg stack (0.8 mm), a section every 2.5 mm, 256×256; a
+  160³ cube round the knee and a 192³ cube round the hip (1.25 mm) from which tilted joint sections are cut.
+- Check sheet on five people (`E:/interior_data/enhance/legs_check.png`): hip centre inside the femur head, condyles
+  level in the knee's front view, kneecap in front in the side view. By eye only; no numbers.
+- Colab CPU job `m3_legs_job.py` over the 1,651 adults with a femur, whole legs (219 scans) first, about 1.5 scans a
+  minute on 8 cores, results in the private store under `m3_legs_v1/`. CPU high-memory runtime: 0.26 units an hour.
+
+### 12.2 Model [built; first results early]
+
+- No autoencoder. A transformer on raw 16×16 pixel patches of each section (JiT), the outline as a second input
+  channel, eight sections per window, attention inside a section and then across sections at the same patch, a
+  noise level per section. A leg is one ordered list of sections from pelvis to ankle; at a joint the plane turns
+  from the upper bone's direction to the lower one's (the fan). Generation: eight key sections spread over the leg,
+  then the ones between, repeated until every 2.5 mm section exists.
+- First version (run `s2_leg`, 6,400 steps on 96 scans): bone in about the right place, but blocky pictures and
+  broken bones. It differed from the published JiT code in several ways (found by reading the code on 2026-12-16):
+  position added once at the input instead of rotated into every layer, no bottleneck patch embedding, plain
+  normalisation, noise levels centred instead of leaning to the noisy end. Stopped.
+- Second version follows the JiT code (bottleneck embedding 128, RMS norm, normalised queries and keys, SwiGLU,
+  zero-started adaptive norm, noise levels from sigmoid(N(−0.8, 0.8)), clamp 0.05) with rotary position in every
+  layer: row and column inside a section, place along the leg across sections. 45M parameters.
+- Speed [measured]: L4, batch 16 windows of 8 sections, 1.7 steps a second, 10 GB; about 2.7 units an hour. T4:
+  1.4 steps a second at batch 4, about 2.2 units an hour. 8-pixel patches at batch 4 do not fit a T4.
+
+### 12.3 What Atlas says about position, and what we take [literature, read 2026-12-16]
+
+Atlas (arXiv 2612.12474) generates in the latents of a frozen FLUX.2 autoencoder; it gives no reason and never
+tests pixels. Its reasons for rotary encoding: position, time and camera enter only as relations between two
+tokens, so one network runs at any resolution; and position fed as an input (ray maps) makes the model learn the
+geometry from data and breaks outside the training range. Its relative camera encoding wins its ablation (0.391
+against 0.463–0.470 for ray maps). On forcing it reports: joint denoising 0.280, clean context 0.311, per-frame
+noise where noisy frames see each other 0.319.
+
+**[user, 2026-12-16]** asked whether rotary is enough for us, since ours is not a camera trace but the middle line
+of the body plus the scans at arm and shoulder joints. **[proposal, accepted by the user]** It is not: one number
+along a line cannot express a tilt at a joint, a twist in the forearm, or a branch at the shoulder or hand. Each
+section is a plane with a pose (centre and orientation). The pose of one section seen from another carries all
+of these, and is the degrees-of-freedom scan of section 11 written as an encoding.
+
+**Built (`m3_model.pose_mix`).** In the across-section attention, 24 of the 64 channels of each head are six groups
+of four; keys are multiplied by the section's 4×4 pose and queries by its inverse transpose, so their product
+holds only the relative pose. Distances are divided by 2, 1 and ½ picture widths (two groups each). The other 40
+channels keep the rotary place along the leg. Poses are taken relative to the window's first section before use.
+Checks: a rigid move of the whole window changes the output by 7e-7; a 20° knee reads as a 22° tilt across its
+fan; left and right legs give proper (not mirrored) relative poses.
+
+**Open.** How Atlas scales distance against angle was not read closely; our units are tied to the picture size.
+Rows and columns are counted in pixels although thigh and lower-leg sections have different pixel sizes.
+
+**Test running.** Same scans, 6,000 steps each, with and without the pose groups (`s2_ab_plain`, `s2_ab_pose`),
+judged by held-out loss per kind of section (hip, thigh, knee, lower leg) and by pictures.
+
+### 12.4 Her legs [built]
+
+`her_prep.py` fills her closed skin as a volume, takes her fitted bone segments as labels and runs the same section
+maker; `m3_her_job.py` generates; `her_back.py` carries the sections back to her standing pose. Her knees are
+straight (−1° to −3°) where the scans have 11–44°. First result from the 6,400-step model: a bone column from hip
+to ankle inside her outline, blocky, not yet anatomy.
