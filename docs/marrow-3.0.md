@@ -199,3 +199,69 @@ for torso sections later.
 5. **Small generator** on forearm and lower leg; judged by picture losses and the bone-continuity check.
 6. **Her forearm and lower leg**: sections stacked and bent back to her pose, shown as a moving picture.
 7. Then upper arm and thigh, joints, torso.
+
+## 9. Survey of both data sets (2026-12-16)
+
+Data in hand: TotalSegmentator CT v2.01, 1,228 scans (mostly partial trunk, 1.5 mm, 117 labels each), and
+ENHANCE.PET, 1,674 adult scans (head base to thigh mostly, 81 total-body; bones of every limb labelled).
+
+**[measured] Joint angles over all 1,674 ENHANCE.PET scans** (`enhance_prep/joint_angles.csv`; angle between the
+overall directions of the two bones, so rough, likely 10 to 15 degrees high at knee and hip):
+
+| Joint | Limbs measured | What the data holds |
+|---|---|---|
+| Elbow | 1,012 | spread from about 25 to 120 degrees, half near a right angle |
+| Shoulder | 3,288 | two clusters: arm down (10 to 20) and arm up (110 to 150); 2% between 30 and 90 |
+| Knee | 488 | near straight only (15 to 50) |
+| Hip | 3,301 | near straight only |
+
+**[measured, by eye] Joint ball sheets** (`survey_knee.png`, `survey_hip.png`, `survey_shoulder.png`,
+`survey_elbow.png`; rows people, columns tilt of the cut through the joint centre from -30 to +30 degrees):
+
+- Knee, 6 people: the same picture in every row (condyles, kneecap, the same places), changing smoothly with tilt.
+- Hip, 4 people: the same.
+- Shoulder, 6 people: alike within the four arms-up people and smooth with tilt; the two arms-down people look
+  different from the arms-up ones. The section always holds part of the chest wall.
+- Elbow: fine in the two near-straight arms. In the four bent, arms-up elbows the section is cut by a straight
+  edge: the elbow lies at or beyond the scanner's field of view. How many elbows are whole is not counted yet.
+
+**[user, 2026-12-16]** The gap between the shoulder clusters is accepted: by design, scanning the ball of tilts
+should make the model able to reason about any angle in between. It is to be tested (hold out a band of angles),
+not engineered around.
+
+**[measured, by eye] Body sheet** (`survey_body.png`, 5 ENHANCE.PET and 4 TotalSegmentator scans): neck, chest and
+belly sections line up across people and across both data sets; thigh, lower leg and forearm as in section 5; the
+upper arm has the chest in its section. The head and pelvis columns of that sheet are wrong (cutting bugs: head
+point outside the head, pelvis plane from a bad direction), and the four TotalSegmentator scans picked were
+hip-implant cases. To be redone inside the section maker.
+
+## 10. Training plan (draft for the user's go; all costs are estimates, nothing timed yet)
+
+One model for the whole body, trained on every segment at once, each section told what it is.
+
+**Segments.** Tubes: neck, chest, belly, pelvis, upper arm, forearm, thigh, lower leg. Balls: shoulder, elbow, hip,
+knee, each as a fan of tilted cuts. Head: stays with MARROW 1.x for now; hands and feet later.
+
+**Sections.** Every 2.5 mm along each tube; limbs 256 x 256 at 0.8 mm, trunk 448 x 448 at 1 mm; grey values.
+Rough count: 550 thousand trunk sections (both sets), 600 thousand limb sections (partial bones included), joint
+fans drawn fresh each time. Neighbouring body parts are blanked by giving each bit of flesh to its nearest bone.
+
+**Conditions per section.** Segment name, place along it, tilt against the two bones, the joint's own angle, the
+section's outline (the shell), and whether the outline is skin or cover (hair, cloth).
+
+**Stages.**
+
+| Stage | What | Where | Estimated cost |
+|---|---|---|---|
+| S0 | Section maker over all 2,902 scans; sections stored as compressed latents | Colab CPU, about 20 to 30 h | about 3 units |
+| S1 | Image autoencoder: search for a pretrained one, gate it on real sections (bone edges, muscle septa), fine-tune only if the gate fails | T4 or L4 | 0 to 10 units |
+| S2 | Small model (about 30M) on the leg: thigh, knee, lower leg, hip. Her leg generated and bent back to her pose | T4 or L4, a few hours | 2 to 4 units |
+| S3 | Full model (about 300M) on all segments, key sections first then fill, forcing as in 3.5 | G4, about 6 to 7 h | 70 to 80 units |
+| S4 | Her whole body: sections stacked, bent back, shown with input shell, output, see-through overlay | L4 | about 2 units |
+
+Balance on 2026-12-15: 122.7 units. S0 to S2 run on small cards and CPU; S3 is the one big run and is asked for
+separately with a measured cost table from S2.
+
+**Gates.** After S0: fly-throughs of every segment and the line from her shell against the line from bones. After
+S1: reconstruction per tissue. After S2: picture losses on held-out key sections, bone continuity as a reading, a
+held-out band of joint angles, and her leg by eye.
