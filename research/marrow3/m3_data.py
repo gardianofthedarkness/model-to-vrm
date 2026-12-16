@@ -33,6 +33,7 @@ class Leg:
         def fan(name, cube, up, lo, px_cube, radius):
             zu, zl = up['z'], lo['z']; w = np.cross(zu, zl); ang = float(np.arctan2(np.linalg.norm(w), np.dot(zu, zl)))
             n = max(2, int(np.ceil(ang * radius / STEP)))
+            up = dict(up); up['o'] = lo['o'] if name == 'knee' else up['o']
             s.arr[name] = (cube, up, w / (np.linalg.norm(w) + 1e-9), ang, px_cube)
             for i in range(n + 1): s.chain.append((SEG[name], i / n, 1.0, name))
         def radius(stack, px, end):
@@ -45,6 +46,14 @@ class Leg:
         if sh is not None:
             s.arr['shank'] = sh
             for i in range(len(sh)): s.chain.append((SEG['shank'], i / max(len(sh) - 1, 1), 0.8, ('shank', i)))
+    def frame(s, e, tilt=None):
+        """4x4 pose of a section in the scan: its two in-plane axes, its normal, its centre (mm)."""
+        seg, place, px, ref = e; M = np.eye(4, dtype=np.float64)
+        if isinstance(ref, tuple):
+            f = s.fr[ref[0]]; M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = f['x'], f['y'], f['z'], f['o'] + ref[1] * STEP * f['z']; return M
+        cube, up, w, ang, pc = s.arr[ref]; a = place * ang; e1, e2 = rot(up['x'], w, a), rot(up['y'], w, a)
+        if tilt is not None: e2 = rot(e2, e1, tilt[0]); e1 = rot(e1, e2, tilt[1])
+        M[:3, 0], M[:3, 1], M[:3, 3] = e1, e2, up['o']; M[:3, 2] = np.cross(e1, e2) * np.sign(np.dot(np.cross(up['x'], up['y']), up['z'])); return M
     def section(s, e, tilt=None):
         seg, place, px, ref = e
         if isinstance(ref, tuple): return np.asarray(s.arr[ref[0]][ref[1]]).astype(np.float32)
@@ -96,7 +105,10 @@ class Windows(torch.utils.data.Dataset):
         x = s.tone.fwd(hu); x[mask == 0] = -1
         c = np.array([[leg.chain[i][1], leg.chain[i][2], i / len(leg.chain)] + ([0, 0] if tilt is None or leg.chain[i][0] not in (0, 2) else list(tilt)) for i in idx], np.float32)
         seg = np.array([leg.chain[i][0] for i in idx], np.int64)
-        return dict(x=torch.from_numpy(x), mask=torch.from_numpy(mask), c=torch.from_numpy(np.c_[c, np.tile(leg.leg, (len(idx), 1))]), seg=torch.from_numpy(seg), pos=torch.from_numpy(np.asarray(idx, np.float32)))
+        return dict(x=torch.from_numpy(x), mask=torch.from_numpy(mask), c=torch.from_numpy(np.c_[c, np.tile(leg.leg, (len(idx), 1))]), seg=torch.from_numpy(seg), pos=torch.from_numpy(np.asarray(idx, np.float32)), frame=torch.from_numpy(s.frames(leg, idx, tilt)))
+    def frames(s, leg, idx, tilt):
+        """Section poses relative to the window's first section (only relations between sections are meaningful)."""
+        M = np.stack([leg.frame(leg.chain[i], tilt if leg.chain[i][0] in (0, 2) else None) for i in idx]); return (np.linalg.inv(M[0]) @ M).astype(np.float32)
     def __getitem__(s, k):
         r = np.random.default_rng(None if s.seed is None else s.seed + k)
         leg = s.legs[r.choice(len(s.legs), p=s.w)]
