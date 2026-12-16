@@ -1792,3 +1792,20 @@ Mirror `enhance-pet-1.6k` (286 GB). Measured from the detail tables and the labe
 
 Whole = not touching the first or last slice and at least 0.8 of the median length of uncut bones of that kind
 (a reporting line, not a training value).
+
+### 4m. Direction change by the user: sections along the middle line (2026-12-16)
+
+The user judges the 3D token route wrong at the root for a body: a head is one convex ball, a body is branching
+tubes that move. New direction, in their terms: a middle line through limbs and torso from the shell; grey-value CT
+sections cut across it; a 2D, trace-aware, autoregressive flow-matching image generator as in Atlas, with the trace
+as a data-alignment precondition; judged by CT picture losses on key sections instead of 3D Dice. Reasons given:
+image flow matching reaches near-original detail without coarse/detail stages or compartment preprocessing; partial
+scans are usable; much derived data. Joints: jitter the section normal at each joint inside the joint's range of
+motion. Putting sections back into 3D: stacked sections on a known line are a volume in straightened coordinates,
+warped back to the pose (no depth model). ENHANCE.PET conversion is on hold; its 332 limb scans are the first data.
+
+First look (`enhance_prep/sections_first.png`, private; `sections.py`, four scans fetched from the mirror by range
+reads with `fetch_ct.py`): sections square to the bone, re-centred on the limb outline, forearm and lower leg framed
+by their two bones. Forearm, thigh and lower leg line up across people and across arms-up and arms-down scans. The
+upper arm does not yet: in CT it lies against the chest (arms down) or the head (arms up), so its section holds
+other body parts and needs the limb cut free. A 5 mm scan shows streaks in sections not parallel to its slices.
