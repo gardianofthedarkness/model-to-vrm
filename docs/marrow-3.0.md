@@ -1,0 +1,183 @@
+# MARROW 3.0: the body as sections along its middle lines
+
+Status: architecture of record, opened 2026-12-16. Nothing is trained yet. This document replaces the generator
+part of `interior-model-plan-v9.md` for the body; v9 stays as the record of the 3D token line and its results.
+
+Who said what is marked throughout: **[user]** is a decision or idea of the user, **[proposal]** is Claude's
+suggestion not yet confirmed, **[measured]** is something we looked at, **[literature]** is from papers found by
+search (one search each, abstracts only, full texts not read).
+
+## 1. Why we change course
+
+**[user, 2026-12-16]** The head model (MARROW 1.x) works because a head is, overall, one convex ball. A body is
+not: it is branching, donut-like tubes, and the limbs move. Filling such a shape as one 3D block of tokens asks the
+model to solve shape, posture and content at once, and it failed where the shape is least ball-like: every 3D run,
+up to the 300M models, was weakest on the arms.
+
+**[user]** The Atlas paper shows the other way. It does not decide a smooth 3D scene, because a scene is complex
+and not convex. It fixes a camera trace, generates 2D views densely along it, each view seeing the earlier ones
+like a chat history, and only afterwards lifts the views to 3D with depth. We missed this at the start.
+
+**[user]** A second, independent reason: 2D image generation with flow matching reaches almost the detail of the
+original picture natively. We no longer need a coarse stage and a detail stage, and we no longer need the
+compartment preprocessing that loses fidelity. The model learns from full brightness.
+
+Our own evidence agrees on the first point: the elf's arm failure was her pose (CT has no T-pose), the fix that
+worked was making direction part of the data, and the head works in one fixed frame.
+
+## 2. The idea in one paragraph
+
+Draw a middle line through every near-cylindrical part of the body (each limb segment, the torso, the neck). Cut
+grey-value CT sections square to that line. Each section is then a simple, nearly convex contour with a filling
+that looks much the same in every person and every posture. Train a 2D flow-matching image generator that draws
+these sections one after another along the line, each seeing the ones already drawn. The line is not what drives
+the generation; it is the alignment that makes all the data comparable **[user: "more of a data alignment
+precondition"]**. Stacked sections at known places on a known line are already a 3D volume in straightened
+coordinates, and are bent back to the person's pose by a fixed warp.
+
+## 3. Parts of the architecture
+
+### 3.1 The trace (middle lines)
+
+- **[user]** A "convexity middle line" built from the shell, covering limb and torso contours, so each cylindrical
+  contour gives an unconfusing fill.
+- **[proposal]** In training data the line comes from the bones (ENHANCE.PET gives every limb bone; we measured
+  centre, axis and length per bone in `enhance_prep/bones.json`). For a character there are no bones yet, so the
+  line comes from her fitted rig and shell. The two must agree; that agreement is a gate to check before training.
+- **[proposal]** Each section is re-centred on the limb's own outline, so the line runs through the middle of the
+  flesh, not through the bone.
+- **[proposal]** In-plane rotation: forearm and lower leg carry their own frame (the second bone fixes it). Upper
+  arm, thigh and torso need a frame from the neighbouring segment. Open.
+
+### 3.2 Sections
+
+- Grey values (Hounsfield units), at the scan's in-plane sharpness (about 0.8 to 1 mm), not labels.
+- **[user]** Partial scans are fine: a scan with only a forearm is a full set of forearm sections.
+- **[user]** Much derived data from few scans: every place along every limb, and every tilt at a joint, is a sample.
+- **[proposal]** Each section carries its plane as a condition: which segment, how far along it, and its tilt
+  against the two bones it lies between. Without this the model cannot know which cut it draws.
+- **[proposal]** The limb must be cut free of its neighbours (see 6).
+
+### 3.3 Joints
+
+- **[user]** At each joint, jitter the section normal inside a small ball; the angle range is set by the joint's
+  possible range of motion.
+- **[proposal]** This also settles reassembly at joints: at generation the cutting plane sweeps smoothly from one
+  bone's direction to the next, like a fan round the joint, and every plane of the fan is a tilt the model has seen.
+- **Known limit:** a tilted cut through a straight joint is not a bent joint, where the flesh has moved. Bent
+  joints come only from scans that hold them. ENHANCE.PET has arms up and arms down (shoulder); elbows and knees
+  are mostly straight.
+- **[proposal]** Treat each joint as its own ball-like block, as the head is, overlapping the tubes on both sides.
+
+### 3.4 The generator
+
+- **[user]** A 2D, trace-aware, autoregressive flow-matching image model in the manner of Atlas.
+- **[proposal]** Conditions per section: the shell's outline in that plane, the plane description (3.2), and the
+  sections already drawn.
+- **[proposal]** Order as Atlas does it (our reading of its appendix, plan v9 section 4b): a few key sections
+  spread far apart first, then the stretches between them, each tied to the same key sections. Atlas measured that
+  walking order drifts badly on long traces and key-first does not.
+- **[proposal]** Start from an existing pretrained image autoencoder and flow model if one fits, before training
+  anything from scratch. Not chosen yet.
+
+### 3.5 Judging
+
+- **[user]** No more 3D Dice as the measure. Pick the most telling key sections of the body and measure CT picture
+  losses, for which papers and literature exist.
+- **[proposal]** Keep one small 3D check beside it: bones stay in one piece along the limb. Slices can each look
+  right and still not join up.
+
+### 3.6 Back to 3D, and the interpolation question
+
+**[user, open question]** Atlas uses depth to get from pictures to 3D. What is our analogy, and must we generate
+at pixel fineness along the limb to avoid interpolation, which may be neither efficient nor necessary?
+
+**Answer.**
+
+1. *Depth has no counterpart for us, and needs none.* Atlas needs depth because a photo does not say how far away
+   each pixel is. Our sections are cuts at places we chose: every pixel's 3D position is known. What Atlas
+   estimates, we are given.
+2. *Our counterpart to Atlas's second pass is filling between key sections.* By our notes Atlas generates the
+   in-between views with the same model, each tied to its keyframes; it does not interpolate them. We do the same:
+   the model draws the in-between sections given the key sections on both sides.
+3. *Pixel fineness along the limb is not needed.* Three reasons.
+   - The data does not have it. Most scans are sharp within a slice and 2.5 to 3 mm between slices. Sections every
+     2.5 mm along the limb already match the best the data offers.
+   - The use does not need it. The flesh runtime works on 5 mm cubes.
+   - The limb's long direction is the smooth one. Muscles and bones run along it, so neighbouring sections differ
+     little. After straightening, this is the easiest direction in the body to fill in.
+4. *Rough size.* At 2.5 mm, two arms (about 0.6 m each) and two legs (about 0.85 m each) are about 1,200 sections;
+   a torso and neck add about 300. That is the length of a one-minute video, a size video models handle. Key
+   sections every 2 cm or so would be about 150 for the limbs. These are estimates, not measurements.
+
+**[literature]** Existing work on exactly this. Found by search; abstracts only.
+
+| Work | What it does | What it means for us |
+|---|---|---|
+| [TRACE](https://arxiv.org/html/2507.00802v1) | 3D CT as a sequence of 2D slices treated like video frames, overlapping frames for any length | Closest in spirit; conditioned on anatomy |
+| [CTFlow](https://arxiv.org/html/2508.12900v1) | Latent flow matching, long-range autoregressive along the volume | Flow matching for CT slices exists and works in latent space |
+| [PIVM](https://arxiv.org/pdf/2603.22626), [GuideGen](https://arxiv.org/html/2403.07247v1) | Each slice from the previous generated slice plus a mask | Simple previous-slice conditioning; reported smooth |
+| [MedGen3D](https://arxiv.org/html/2304.04106v2) | Slice sequences with slice index as a condition | Position along the stack as a condition, as in 3.2 |
+| [PHASOR](https://arxiv.org/pdf/2604.01053) | Argues slice-wise methods break long thin structures such as vessels | The risk our bone-continuity check is for |
+| [TPDM](https://www.arxiv.org/abs/2303.08440), [Score-Fusion](https://arxiv.org/html/2501.07430v2) | Two 2D models on perpendicular planes combined give 3D consistency without a 3D model | A known cure if sections do not join up: a second model on lengthwise cuts |
+| [Inter-slice consistent noise](https://arxiv.org/html/2602.04162) | Shares the sampling noise across slices instead of adding a model | A cheaper cure for the same problem |
+| SAINT and a [2026 head-CT follow-up](https://arxiv.org/pdf/2606.09953), [SR4ZCT](https://arxiv.org/pdf/2405.02515.pdf) | Learned filling between CT slices; SR4ZCT trains on the sharp in-plane direction and applies it to the coarse one | Filling between sections is a studied problem; also a way to sharpen our tilted cuts |
+
+None of these straightens limbs or handles posture; they all work on scanner slices of the trunk or head. The
+alignment along middle lines is the part that is ours.
+
+## 4. What carries over from earlier work
+
+- **Hair and cloth.** The covered-copy idea (the shell read as cover where it is hair or cloth) carries over as a
+  condition on the section's outline. **[user, 2026-12-15]** wanted the arm fix and hair masking kept.
+- **Names.** Generate plain grey values first, names and tissue types later, as in the plain-CT direction. The user
+  preferred the old named-unit model's look; how names are read off the grey sections is open.
+- **The trunk.** The old named-unit 300M model does the trunk acceptably. **[proposal]** limbs first; the torso
+  follows as one more tube once limbs work.
+- **The head.** MARROW 1.x stays as it is.
+- **Data rules.** Adults only; no scan, render or single-person face shape leaves private storage.
+
+## 5. First evidence
+
+**[measured, 2026-12-16]** `enhance_prep/sections_first.png` (private): sections square to the bone, re-centred on
+the limb outline, from four people (two arms up, two arms down).
+
+- Forearm and lower leg line up across people and postures; the two bones sit at the same places.
+- The thigh shows the same muscle pattern in the three people who have it.
+- The upper arm does not line up yet: in a scanner it lies against the chest or the head, so its section holds
+  ribs or skull.
+- A 5 mm scan shows streaks in cuts not parallel to its slices; a 1 mm total-body scan is sharp.
+
+Four scans, judged by eye. Not a measurement.
+
+## 6. Open problems
+
+1. **Cutting a limb free of its neighbours** (upper arm against chest or head; thighs against each other).
+2. **The in-plane frame** of single-bone segments and the torso.
+3. **Line from the shell versus line from the bones**: must agree closely enough.
+4. **Bent joints** in the data are few.
+5. **Coarse scans** blur tilted cuts.
+6. **Names and tissue types** from grey sections.
+7. **Which picture losses** on which key sections.
+8. **Which pretrained image model**, if any.
+9. **Branching**: shoulder, hip, and the torso where four tubes meet it.
+
+## 7. Data
+
+ENHANCE.PET 1.6k (mirror `enhance-pet-1.6k`, CC BY 4.0), adults: 1,674 scans. Whole arm in 203, whole leg in 219,
+either in 332, at least one whole upper-arm bone in 1,363. About 85% of whole upper arms are held up, 15% down
+(all 81 UC Davis total-body scans). Single scans are fetched from the split archive by range reads
+(`enhance_prep/scripts/fetch_ct.py`), so no bulk download is needed. The earlier conversion of ENHANCE.PET to 2 mm
+labelled volumes is cancelled; sections are cut from the original scans. The TotalSegmentator set stays available
+for torso sections later.
+
+## 8. Build order (to be approved step by step)
+
+1. **Section maker** (PC): lines, frames, joint tilt jitter, neighbours cut away, plane description saved.
+2. **Gate:** forearm and lower-leg sections from many scans line up, shown as a fly-through, and the line from a
+   shell matches the line from the bones.
+3. **First data set:** forearm and lower-leg sections of the 332 limb scans (Colab T4).
+4. **Choice of image model and autoencoder**, with a cost table, before any training.
+5. **Small generator** on forearm and lower leg; judged by picture losses and the bone-continuity check.
+6. **Her forearm and lower leg**: sections stacked and bent back to her pose, shown as a moving picture.
+7. Then upper arm and thigh, joints, torso.
