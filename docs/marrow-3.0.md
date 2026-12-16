@@ -84,8 +84,12 @@ coordinates, and are bent back to the person's pose by a fixed warp.
 
 - **[user]** No more 3D Dice as the measure. Pick the most telling key sections of the body and measure CT picture
   losses, for which papers and literature exist.
-- **[proposal]** Keep one small 3D check beside it: bones stay in one piece along the limb. Slices can each look
-  right and still not join up.
+- **[user, 2026-12-16]** Bones breaking between sections is not a separate problem to engineer around: the
+  generator is autoregressive and trained with forcing (each section in the context carries its own noise level,
+  as decided for stage 2), and Atlas shows that this family of techniques stays consistent over long traces. No
+  second model and no extra loss for continuity.
+- Bone continuity along the limb is still counted when we look at results, as a reading only, never as a training
+  term. It tells us early if the consistency claim does not transfer to sections.
 
 ### 3.6 Back to 3D, and the interpolation question
 
@@ -122,6 +126,13 @@ at pixel fineness along the limb to avoid interpolation, which may be neither ef
 | [TPDM](https://www.arxiv.org/abs/2303.08440), [Score-Fusion](https://arxiv.org/html/2501.07430v2) | Two 2D models on perpendicular planes combined give 3D consistency without a 3D model | A known cure if sections do not join up: a second model on lengthwise cuts |
 | [Inter-slice consistent noise](https://arxiv.org/html/2602.04162) | Shares the sampling noise across slices instead of adding a model | A cheaper cure for the same problem |
 | SAINT and a [2026 head-CT follow-up](https://arxiv.org/pdf/2606.09953), [SR4ZCT](https://arxiv.org/pdf/2405.02515.pdf) | Learned filling between CT slices; SR4ZCT trains on the sharp in-plane direction and applies it to the coarse one | Filling between sections is a studied problem; also a way to sharpen our tilted cuts |
+
+The perpendicular-model and shared-noise cures are listed for the record only; they are not part of the plan
+(see 3.5: consistency comes from forcing and the autoregressive context).
+
+One point to settle when the generator is specified: by our notes (plan v9, A3 and section 4b) Atlas itself keeps
+its context clean and gets its long-range consistency from the key-first order; per-section noise is our own
+stage-2 decision. The two fit together, but which sections are noised in training has to be written down.
 
 None of these straightens limbs or handles posture; they all work on scanner slices of the trunk or head. The
 alignment along middle lines is the part that is ours.
