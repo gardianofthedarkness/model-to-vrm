@@ -265,3 +265,34 @@ separately with a measured cost table from S2.
 **Gates.** After S0: fly-throughs of every segment and the line from her shell against the line from bones. After
 S1: reconstruction per tissue. After S2: picture losses on held-out key sections, bone continuity as a reading, a
 held-out band of joint angles, and her leg by eye.
+
+## 11. Scanning by degrees of freedom, not by a ball at each joint (2026-12-16)
+
+**[user]** A ball of tilts at a joint is not enough. The forearm has two bones, and the radius turns about the
+ulna along the whole forearm; hands will make this far worse. We need a mathematical model that scans along
+defined axes and degrees of freedom over the entire forearm and hand.
+
+**[proposal]** Use the skeleton as a chain of joints, each with its true degrees of freedom, and let that chain
+define both where sections are cut and what each section is told.
+
+- *Hinge* (elbow bend, knee, finger joints): one axis. The cut sweeps an arc about that axis, not a ball.
+- *Ball* (shoulder, hip): three turns. The cut sweeps a cone, plus twist.
+- *Twist along a segment* (forearm turn, upper-arm and thigh twist): the turn is spread along the length. At the
+  fraction s along the segment the frame is turned by s times the twist angle, about the line from the radius head
+  at the elbow to the ulna head at the wrist. For a section cut square to that line, a twist is only a rotation of
+  the picture in its own plane, so it costs nothing to scan: the frame follows the ulna, and the section is told
+  the twist angle, which says where the radius sits around it.
+- *Two-axis joints* (wrist, ankle, finger knuckles): two arcs.
+
+Every section is then described by: segment, fraction along it, and the values of the degrees of freedom next to
+it. Sampling for training sweeps each degree of freedom over its range. This replaces "jitter the normal in a
+ball" with "jitter each degree of freedom the joint really has", which is the same idea made exact.
+
+To read before building (existing work, not yet read here): the ISB joint coordinate system recommendations for
+the upper and lower limb, which define these axes from bone landmarks, and the MANO hand model for the hand's
+degrees of freedom. Our own true-DOF joint chain (2026-12-06) and her SOMA rig give the same chain on her side.
+
+**Data limits.** ENHANCE.PET labels the hand only as three groups per side (carpal, metacarpal, fingers), not bone
+by bone, so finger angles cannot be read from the labels as they are; 191 scans hold a whole arm with hand. Forearm
+twist can be measured from the labelled radius and ulna; not measured yet. Bent elbows in arms-up scans are often
+outside the field of view (section 9), which is a separate problem from the one above.
