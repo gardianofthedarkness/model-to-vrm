@@ -1,0 +1,1 @@
+import subprocess; print(subprocess.run("grep -v Fetching /content/m3job/train.log | tail -n 8; nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; free -g | sed -n 2p", shell=True, capture_output=True, text=True).stdout)
