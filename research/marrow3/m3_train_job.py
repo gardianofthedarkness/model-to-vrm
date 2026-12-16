@@ -26,7 +26,7 @@ model = M.SectionModel(patch=PATCH, d=DIM, depth=DEPTH, heads=DIM // 64).to(dev)
 opt = torch.optim.AdamW(model.parameters(), lr=LR, betas=(0.9, 0.95), weight_decay=0.0); step = 0; log = []
 try:
     ck = torch.load(hf_hub_download(repo, OUT + '/last.pt', repo_type='dataset', token=tok), map_location=dev)
-    model.load_state_dict(ck['model']); ema.load_state_dict(ck['ema']); opt.load_state_dict(ck['opt']); step = ck['step']; log = ck['log']; print('resumed at', step, flush=True)
+    model.load_state_dict(ck['model']); ema.load_state_dict(ck['ema']); opt.load_state_dict(ck['opt']); step = ck['step']; log = ck['log']; tone.q = np.asarray(ck['tone'], np.float32); print('resumed at', step, flush=True)
 except Exception as e: print('fresh start (%s)' % type(e).__name__, flush=True)
 print('params %.1fM  patch %d  batch %d  tilt sd %.3f rad' % (sum(p.numel() for p in model.parameters()) / 1e6, PATCH, BATCH, tilt_sd), flush=True)
 def sheet(tag):
