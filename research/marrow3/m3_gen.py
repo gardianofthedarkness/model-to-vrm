@@ -10,7 +10,7 @@ def gen_leg(model, ds, leg, device, steps=50, batch=12, seed=0, T=8):
             ws = [w for w in wins if len(w) == L]
             for i in range(0, len(ws), batch):
                 idx = torch.tensor(np.array(ws[i:i + batch])); k = torch.from_numpy(known[idx.numpy()]).to(device)
-                o = M.sample(model, x[idx].to(device), k, full['mask'][idx].to(device), full['c'][idx].to(device), full['seg'][idx].to(device), steps, g).cpu()
+                o = M.sample(model, x[idx].to(device), k, full['mask'][idx].to(device), full['c'][idx].to(device), full['seg'][idx].to(device), full['pos'][idx].to(device), steps, g).cpu()
                 for w, oo in zip(idx.numpy(), o): x[w] = oo
         for w in wins: known[w] = True
     run([np.unique(np.round(np.linspace(0, n - 1, T)).astype(int))])

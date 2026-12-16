@@ -96,7 +96,7 @@ class Windows(torch.utils.data.Dataset):
         x = s.tone.fwd(hu); x[mask == 0] = -1
         c = np.array([[leg.chain[i][1], leg.chain[i][2], i / len(leg.chain)] + ([0, 0] if tilt is None or leg.chain[i][0] not in (0, 2) else list(tilt)) for i in idx], np.float32)
         seg = np.array([leg.chain[i][0] for i in idx], np.int64)
-        return dict(x=torch.from_numpy(x), mask=torch.from_numpy(mask), c=torch.from_numpy(np.c_[c, np.tile(leg.leg, (len(idx), 1))]), seg=torch.from_numpy(seg))
+        return dict(x=torch.from_numpy(x), mask=torch.from_numpy(mask), c=torch.from_numpy(np.c_[c, np.tile(leg.leg, (len(idx), 1))]), seg=torch.from_numpy(seg), pos=torch.from_numpy(np.asarray(idx, np.float32)))
     def __getitem__(s, k):
         r = np.random.default_rng(None if s.seed is None else s.seed + k)
         leg = s.legs[r.choice(len(s.legs), p=s.w)]

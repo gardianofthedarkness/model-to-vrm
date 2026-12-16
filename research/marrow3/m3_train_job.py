@@ -4,7 +4,7 @@ import os, sys, json, time, math, copy, hashlib, numpy as np, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import m3_data as D, m3_model as M, m3_gen as G
 from huggingface_hub import HfApi, snapshot_download, hf_hub_download
 E = lambda k, d: type(d)(os.environ.get(k, d))
-repo = sys.argv[1]; RUN = E('RUN', 's2_smoke'); STEPS = E('STEPS', 300); BATCH = E('BATCH', 4); PATCH = E('PATCH', 8); DIM = E('DIM', 384); DEPTH = E('DEPTH', 12)
+repo = sys.argv[1]; RUN = E('RUN', 's2_smoke'); STEPS = E('STEPS', 300); BATCH = E('BATCH', 4); PATCH = E('PATCH', 16); DIM = E('DIM', 384); DEPTH = E('DEPTH', 12)
 MAXSCANS = E('MAXSCANS', 0); MINUTES = E('MINUTES', 0); LR = 2e-4; W = '/content/m3t'; SRC = 'm3_legs_v1'; OUT = 'm3_runs/' + RUN
 tok = os.environ['HF_TOKEN']; api = HfApi(token=tok); dev = 'cuda'; os.makedirs(W + '/out', exist_ok=True)
 files = sorted(f for f in api.list_repo_files(repo, repo_type='dataset') if f.startswith(SRC + '/') and f.endswith('.json') and '_log' not in f)
@@ -53,9 +53,9 @@ t0 = time.time(); last_save = time.time(); acc = []; torch.backends.cuda.matmul.
 scaler = torch.amp.GradScaler(enabled=not torch.cuda.is_bf16_supported()); dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16; s0 = step
 while step < STEPS:
     for b in dl:
-        x, mask, c, seg = (b[k].to(dev, non_blocking=True) for k in ('x', 'mask', 'c', 'seg'))
+        x, mask, c, seg, pos = (b[k].to(dev, non_blocking=True) for k in ('x', 'mask', 'c', 'seg', 'pos'))
         for g in opt.param_groups: g['lr'] = LR * min(1, (step + 1) / 1000)
-        with torch.autocast('cuda', dtype=dt): loss = M.loss_fn(model, x, mask, c, seg)
+        with torch.autocast('cuda', dtype=dt): loss = M.loss_fn(model, x, mask, c, seg, pos)
         opt.zero_grad(set_to_none=True); scaler.scale(loss).backward(); scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); scaler.step(opt); scaler.update()
         with torch.no_grad():
             d = min(0.9999, (1 + step) / (10 + step))
