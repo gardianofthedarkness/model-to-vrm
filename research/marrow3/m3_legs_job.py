@@ -58,10 +58,11 @@ if __name__ == '__main__':
     todo = [p for p in order if '%04d' % p not in have]; print('workers', nw, 'stored', len(have), 'to do', len(todo), flush=True)
     log = {}; t0 = time.time(); n = 0
     def flush():
-        json.dump(log, open(W + '/out/_log_%d.json' % int(t0), 'w'))
+        # one small log file per store: the Hub refuses a plain file once it grows past its line limit
+        json.dump({k: log[k] for k in list(log)[flush.done:]}, open(W + '/out/_log_%d_%04d.json' % (int(t0), n), 'w')); flush.done = len(log)
         api.upload_folder(folder_path=W + '/out', path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='m3 legs')
-        for f in os.listdir(W + '/out'):
-            if not f.startswith('_log'): os.remove(W + '/out/' + f)
+        for f in os.listdir(W + '/out'): os.remove(W + '/out/' + f)
+    flush.done = 0
     with Pool(nw, initializer=init) as P:
         for pid, msg, dt in P.imap_unordered(one, todo):
             n += 1; log[pid] = msg; print(n, len(todo), pid, msg, '%.0fs' % dt, 'elapsed %.0f min' % ((time.time() - t0) / 60), flush=True)
