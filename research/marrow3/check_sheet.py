@@ -1,10 +1,10 @@
 import sys, json, numpy as np
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
-ids=sys.argv[2:]; rows=[(i,s) for i in ids for s in ('left','right')]
+import os; DIR=os.environ.get('LEGS','D:/interior_enhance_ct/legs'); ids=sys.argv[2:]; rows=[(i,s) for i in ids for s in ('left','right')]
 cols=['hip ball, front view','thigh, 1/4','thigh, middle','thigh, 3/4','knee ball, side view','knee ball, front view','knee ball, across','lower leg, 1/3','lower leg, 2/3']
 fig,ax=plt.subplots(len(rows),len(cols),figsize=(1.9*len(cols),1.95*len(rows)),facecolor='#111')
 for r,(i,s) in enumerate(rows):
-    d=np.load('D:/interior_enhance_ct/legs/%s.npz'%i); m=json.load(open('D:/interior_enhance_ct/legs/%s.json'%i)).get(s,{})
+    d=np.load((DIR+'/%s.npz'%i)); m=json.load(open((DIR+'/%s.json'%i))).get(s,{})
     g=lambda k: d[k+'_'+s] if k+'_'+s in d.files else None
     hip,th,kn,sh=g('hip'),g('thigh'),g('knee'),g('shank'); ims=[None]*9
     if hip is not None: ims[0]=hip[:,hip.shape[1]//2,:]
