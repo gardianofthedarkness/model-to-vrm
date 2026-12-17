@@ -28,12 +28,27 @@ class Block(nn.Module):
         y = s.n[1](x) * (1 + m[..., 3, :]) + m[..., 4, :]; x = x + m[..., 5, :] * s.ga(y.reshape(B, V * P, D), ang_g, pose).view(B, V, P, D)
         y = s.n[2](x) * (1 + m[..., 6, :]) + m[..., 7, :]; return x + m[..., 8, :] * s.mlp(y)
 
+class Detail(nn.Module):
+    """Per-pixel detail head (after DeCo / PixelDiT): the trunk works on 16 mm patches, so this small attention-free
+    stack works on single pixels of the noisy picture, steered pixel by pixel by the trunk's patch features, and adds
+    its output to the patch prediction. 3x3 convolutions, so it also sees across patch seams. Starts as zero."""
+    def __init__(s, d, patch, w, depth=3):
+        super().__init__(); s.p, s.w = patch, w; s.inp = nn.Conv2d(2, w, 3, padding=1); s.place = nn.Parameter(torch.zeros(1, w, patch, patch))
+        s.mod = nn.ModuleList([nn.Linear(d, 2 * w) for _ in range(depth)]); s.conv = nn.ModuleList([nn.Sequential(nn.Conv2d(w, 4 * w, 3, padding=1), nn.SiLU(), nn.Conv2d(4 * w, w, 1)) for _ in range(depth)])
+        s.out = nn.Conv2d(w, 1, 3, padding=1); nn.init.zeros_(s.out.weight); nn.init.zeros_(s.out.bias)
+    def forward(s, z, mask, f):                                       # z, mask: N,H,W; f: N,P,d trunk features
+        N, H, W = z.shape; g = H // s.p; h = s.inp(torch.stack([z, mask], 1)) + s.place.repeat(1, 1, g, g)
+        for m, c in zip(s.mod, s.conv):
+            a, b = m(f).view(N, g, g, 2 * s.w).permute(0, 3, 1, 2).repeat_interleave(s.p, 2).repeat_interleave(s.p, 3).chunk(2, 1)
+            h = h + c(F.group_norm(h, 1) * (1 + a) + b)
+        return s.out(h)[:, 0]
+
 class ViewModel(nn.Module):
-    def __init__(s, n=256, patch=16, d=384, depth=12, heads=6, n_seg=4, n_c=8, bottleneck=128):
+    def __init__(s, n=256, patch=16, d=384, depth=12, heads=6, n_seg=4, n_c=8, bottleneck=128, detail=0, edge=False):
         super().__init__(); s.n, s.p, s.d, s.h = n, patch, d, heads; g = n // patch; s.g = g; hd = d // heads
         s.inp = nn.Sequential(nn.Linear(2 * patch * patch, bottleneck, bias=False), nn.Linear(bottleneck, d))
         s.seg, s.kind = nn.Embedding(n_seg, d), nn.Embedding(3, d); s.cond = nn.Sequential(nn.Linear((n_c + 1) * 32, d), nn.SiLU(), nn.Linear(d, d))
-        s.blocks = nn.ModuleList([Block(d, heads) for _ in range(depth)])
+        s.blocks = nn.ModuleList([Block(d, heads) for _ in range(depth)]); s.detail = Detail(d, patch, detail) if detail else None; s.edge = edge
         s.out_n = RMSNorm(d, False); s.out_m = nn.Linear(d, 2 * d); s.out = nn.Linear(d, patch * patch)
         for l in (s.out_m, s.out): nn.init.zeros_(l.weight); nn.init.zeros_(l.bias)
         fr = 1.0 / (10000 ** (torch.arange(hd // 4, dtype=torch.float32) / (hd // 4)))
@@ -57,8 +72,9 @@ class ViewModel(nn.Module):
         B, V, H, W = z.shape; e = s.cond(fourier(torch.cat([t[..., None], c], -1))) + s.seg(seg) + s.kind(kind)
         x = s.inp(s.patches(torch.stack([z, mask], 2))) + e[:, :, None]; ang_g, pm = s.geometry(pose, px)
         for b in s.blocks: x = b(x, e, s.ang_s, ang_g, pm)
-        a, b_ = s.out_m(e).chunk(2, -1); x = s.out(s.out_n(x) * (1 + a[:, :, None]) + b_[:, :, None]); p = s.p
-        return x.view(B, V, H // p, W // p, p, p).permute(0, 1, 2, 4, 3, 5).reshape(B, V, H, W)
+        a, b_ = s.out_m(e).chunk(2, -1); f = s.out_n(x) * (1 + a[:, :, None]) + b_[:, :, None]; x = s.out(f); p = s.p
+        x = x.view(B, V, H // p, W // p, p, p).permute(0, 1, 2, 4, 3, 5).reshape(B, V, H, W)
+        return x if s.detail is None else x + s.detail(z.reshape(B * V, H, W), mask.reshape(B * V, H, W), f.reshape(B * V, -1, s.d)).view(B, V, H, W)
 
 def noise_levels(given, device):
     """Per-view time (1 = clean). Views marked given are clean; of the rest a third of windows all noisy, a third first and last clean, a third random clean."""
@@ -72,7 +88,10 @@ def noise_levels(given, device):
 def loss_fn(model, b, per_view=False, gen=None):
     x = b['x']; t, clean = noise_levels(b['given'], x.device); e = torch.randn(x.shape, device=x.device, generator=gen) if gen is not None else torch.randn_like(x); tt = t[..., None, None]
     z = tt * x + (1 - tt) * e; xp = model(z, b['mask'], t, b['c'], b['seg'], b['kind'], b['pose'], b['px']).float()
-    den = (1 - tt).clamp(min=T_EPS); l = (((xp - z) / den - (x - z) / den) ** 2).mean((-1, -2)); use = ~clean & ~b['dup']
+    den = (1 - tt).clamp(min=T_EPS); err = (xp - x) / den; l = (err ** 2).mean((-1, -2))
+    if getattr(model, 'edge', False):                                 # the same loss on the error's differences between neighbouring pixels: blended borders cost extra
+        l = l + ((err[..., 1:, :] - err[..., :-1, :]) ** 2).mean((-1, -2)) + ((err[..., :, 1:] - err[..., :, :-1]) ** 2).mean((-1, -2))
+    use = ~clean & ~b['dup']
     if per_view: return l, use
     return (l * use).sum() / use.sum().clamp(min=1)
 

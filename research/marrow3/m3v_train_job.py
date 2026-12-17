@@ -21,7 +21,7 @@ print('scans', len(ids), 'train legs', len(legs), 'held-out legs', len(test), fl
 tone = D.Tone().fit(np.concatenate([(lambda a: a[a > -300][::7])(l.section(l.chain[i])) for l in legs for i in r.integers(0, len(l.chain), 4)]))
 tilt_sd = float(np.radians(np.std([l.leg[0] * 90 for l in legs]))) / 4
 ds = VD.Windows(legs, tone, tilt_sd=tilt_sd, guides=GUIDES); dl = torch.utils.data.DataLoader(ds, batch_size=BATCH, num_workers=min(10, os.cpu_count()), persistent_workers=True, drop_last=True, collate_fn=VD.collate)
-model = VM.ViewModel().to(dev); ema = copy.deepcopy(model).requires_grad_(False); opt = torch.optim.AdamW(model.parameters(), lr=LR, betas=(0.9, 0.95), weight_decay=0.0); step = 0; log = []
+DETAIL = E('DETAIL', 0); EDGE = bool(E('EDGE', 0)); model = VM.ViewModel(detail=DETAIL, edge=EDGE).to(dev); ema = copy.deepcopy(model).requires_grad_(False); opt = torch.optim.AdamW(model.parameters(), lr=LR, betas=(0.9, 0.95), weight_decay=0.0); step = 0; log = []
 try:
     ck = torch.load(hf_hub_download(repo, OUT + '/last.pt', repo_type='dataset', token=tok, revision=os.environ.get('REV') or None), map_location=dev, weights_only=False)   # our own checkpoint; its log holds numpy numbers
     model.load_state_dict(ck['model']); ema.load_state_dict(ck['ema']); opt.load_state_dict(ck['opt']); step = ck['step']; log = ck['log']; tone.q = np.asarray(ck['tone'], np.float32); print('resumed at', step, flush=True)
@@ -64,7 +64,7 @@ def sheet(tag):
         pr, pg = pieces(o['real'], o['seg']), pieces(o['gen'], o['seg']); log.append(('pieces', step, leg.pid, leg.side, pr, pg))
         print('generated leg', leg.pid, leg.side, n, 'sections', round(time.time() - t0), 's; bone pieces real', pr, 'generated', pg, flush=True)
 def save():
-    torch.save(dict(model=model.state_dict(), ema=ema.state_dict(), opt=opt.state_dict(), step=step, log=log, tone=tone.q.tolist(), cfg=dict(guides=GUIDES), held=sorted(held)), W + '/out/last.pt')
+    torch.save(dict(model=model.state_dict(), ema=ema.state_dict(), opt=opt.state_dict(), step=step, log=log, tone=tone.q.tolist(), cfg=dict(guides=GUIDES, detail=DETAIL, edge=EDGE), held=sorted(held)), W + '/out/last.pt')
     json.dump(dict(step=step, log=log[-300:]), open(W + '/out/log.json', 'w')); api.upload_folder(folder_path=W + '/out', path_in_repo=OUT, repo_id=repo, repo_type='dataset', commit_message='%s step %d' % (RUN, step))
 t0 = time.time(); last_save = time.time(); acc = []; s0 = step; torch.backends.cuda.matmul.allow_tf32 = True
 while step < STEPS:

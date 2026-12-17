@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import m3_data a
 from huggingface_hub import HfApi, snapshot_download, hf_hub_download
 repo = sys.argv[1]; RUN = os.environ.get('RUN', 'v_leg'); tok = os.environ['HF_TOKEN']; api = HfApi(token=tok); W = '/content/m3h'; dev = 'cuda'
 ck = torch.load(hf_hub_download(repo, 'm3_runs/%s/last.pt' % RUN, repo_type='dataset', token=tok), map_location=dev, weights_only=False)   # our own checkpoint; its log holds numpy numbers
-model = VM.ViewModel().to(dev); model.load_state_dict(ck['ema']); model.eval(); tone = D.Tone(ck['tone']); G = ck['cfg']['guides']
+model = VM.ViewModel(detail=ck['cfg'].get('detail', 0)).to(dev); model.load_state_dict(ck['ema']); model.eval(); tone = D.Tone(ck['tone']); G = ck['cfg']['guides']
 snapshot_download(repo, repo_type='dataset', token=tok, local_dir=W, allow_patterns=['m3_her/elf0.*'] + ['m3_legs_v1/%s.*' % i for i in ck['held']])
 for d, ids in (('m3_her', ['elf0']), ('m3_legs_v1', ck['held'])):
     os.makedirs('%s/npy_%s' % (W, d), exist_ok=True)
