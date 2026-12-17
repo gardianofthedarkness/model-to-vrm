@@ -6,10 +6,12 @@ from huggingface_hub import HfApi, snapshot_download, hf_hub_download
 E = lambda k, d: type(d)(os.environ.get(k, d))
 repo = sys.argv[1]; RUN = E('RUN', 'v_smoke'); STEPS = E('STEPS', 300); BATCH = E('BATCH', 16); EVERY = E('EVERY', 3000); MINUTES = E('MINUTES', 0); GUIDES = bool(E('GUIDES', 1))
 LR = 2e-4; W = '/content/m3t'; SRC = 'm3_legs_v1'; OUT = 'm3_runs/' + RUN; tok = os.environ['HF_TOKEN']; api = HfApi(token=tok); dev = 'cuda'; os.makedirs(W + '/out', exist_ok=True)
-ids = sorted(f.split('/')[-1][:4] for f in api.list_repo_files(repo, repo_type='dataset') if f.startswith(SRC + '/') and f.endswith('.json') and '_log' not in f)
+ids = None
 for src in (os.environ.get('IDS_FROM', ''), RUN):
     try: ids = json.load(open(hf_hub_download(repo, 'm3_runs/%s/ids.json' % src, repo_type='dataset', token=tok))); break
     except Exception: pass
+if ids is None:                                                       # listing the whole store is slow: only when no run fixed the scan list
+    ids = sorted(f.split('/')[-1][:4] for f in api.list_repo_tree(repo, SRC, repo_type='dataset') for f in [f.path] if f.endswith('.json') and '_log' not in f)
 json.dump(ids, open(W + '/out/ids.json', 'w')); api.upload_file(path_or_fileobj=W + '/out/ids.json', path_in_repo=OUT + '/ids.json', repo_id=repo, repo_type='dataset')
 need = [i for i in ids if not os.path.exists('%s/npy/%s.ok' % (W, i))]
 for k in range(0, len(need), 40):
