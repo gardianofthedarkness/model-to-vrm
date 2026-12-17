@@ -365,3 +365,59 @@ judged by held-out loss per kind of section (hip, thigh, knee, lower leg) and by
 maker; `m3_her_job.py` generates; `her_back.py` carries the sections back to her standing pose. Her knees are
 straight (−1° to −3°) where the scans have 11–44°. First result from the 6,400-step model: a bone column from hip
 to ankle inside her outline, blocky, not yet anatomy.
+
+## 13. Lengthwise cuts first, and the blur question (2026-12-16/17)
+
+### 13.1 View model [built, measured]
+
+The plain-against-pose test of 12.3 was stopped unfinished: the design below replaced it.
+
+Cross-sections and seven lengthwise guide cuts per leg (thigh front/side, lower leg front/side, knee front/side,
+hip front) are the same object: a picture, a 4×4 pose and two pixel sizes. Each block attends within a view
+(2D rotary) and then across all patches of all views (3D rotary on patch centres in millimetres, plus the relative
+pose groups). 45.1M parameters. Generation: the guides jointly first, then key cross-sections with the guides as
+clean context, then the sections between. Code: `m3v_data.py`, `m3v_model.py`, `m3v_gen.py`, `m3v_train_job.py`.
+
+Run `v_leg`: 554 scans, 1,044 training legs, 56 held-out legs, batch 16, 0.65 steps/s on an L4 (19.3 GB).
+
+| step | hip cross / along | thigh | knee | lower leg | thigh bone pieces (real 1) |
+|---|---|---|---|---|---|
+| 2,000 | .0191 / .0280 | .0132 / .0166 | .0053 / .0111 | .0081 / .0114 | 2 |
+| 6,000 | .0139 / .0232 | .0101 / .0126 | .0037 / .0081 | .0060 / .0082 | 2 |
+| 9,000 | .0130 / .0224 | .0095 / .0122 | .0034 / .0078 | .0056 / .0081 | 1 |
+| 12,000 | .0125 / .0235 | .0091 / .0133 | .0032 / .0084 | .0054 / .0088 | 1 |
+
+Cross-sections still improve at 12,000; the lengthwise cuts get slightly worse after 9,000, the first sign of
+memorising 1,044 legs. Pictures: lengthwise cuts of a held-out leg are close to the real ones (femur, tibia,
+fibula, knee, hip socket); cross-sections follow them. Lines between muscles are absent at 6,000 and start to
+appear at 12,000. Her legs at 6,000: bones continuous from hip to ankle on both sides, with jitter from section to
+section; the knee fan is not carried back to her pose yet.
+
+Known weak points: the 3D rotary depends on which view is the reference; the sheet's first held-out person (0002)
+is a partial scan ending mid-thigh.
+
+### 13.2 Why it is blurry [literature and own checks]
+
+- Source resolution is not the limit: scan headers give 0.86–0.98 mm in plane and 2.5 mm slices. More picture
+  pixels add nothing. The limit is the model's 16 mm patch and the amount of training.
+- Training amount: 6,000 steps × 16 is about 96k samples; the shortest JiT schedule is about 256M. Flow models
+  learn coarse shape first and fine lines last.
+- PixelGen (2602.02493) calls JiT blurry at 200k steps and adds a perceptual loss; DeCo (2511.19365) adds a
+  frequency-weighted loss and a small per-pixel decoder; PixelDiT (2511.20645) uses pixel-level blocks.
+- Our EMA has a warm-up and our tone map keeps soft-tissue contrast, so neither explains the blur.
+
+### 13.3 Per-pixel detail head and border loss [tested, dropped]
+
+`Detail` in `m3v_model.py`: three per-pixel blocks (width 32) on the noisy picture, modulated by the trunk's patch
+features, added to the patch prediction (+0.2M parameters). Border loss: the same loss on the differences of the
+error between neighbouring pixels. Run `v_detail`, both together, batch 8 (batch 16 and 12 ran out of memory),
+12,000 steps, 0.79 steps/s: 1.6 times slower per picture than the plain model.
+
+Result at equal pictures seen (detail 12,000 × 8 against plain 6,000 × 16), same held-out person: the detail model
+is muddier, with no lines between muscles; at half-way it was blotchy and the bone ring ragged. The plain model
+trained twice as long is the sharpest of the three. The two changes were not separated and the batch size differs,
+so this does not say which one hurts; it says the pair is not a short cut. Decision: keep the plain model; spend
+the compute on more training and more scans (1,588 are cut and stored, 554 are used).
+
+Note: the `v_detail` folder in storage also holds pictures copied from `v_leg` (steps 2,000, 4,000, 9,000 and
+12,000 uploaded in the commit "v_detail step 1472"); only its step-6,000 files, `last.pt` and `log.json` are its own.
