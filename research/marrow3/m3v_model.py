@@ -6,6 +6,7 @@ the window, where every patch is placed by its true position and orientation in 
   - relative pose groups (as m3_model.pose_mix) with the patch's own frame.
 So a cross-section and a lengthwise cut meet where they really cross. Per-view noise levels as before."""
 import math, torch, torch.nn as nn, torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 from m3_model import RMSNorm, SwiGLU, rotate, pose_mix, fourier, FRAME_UNITS, T_MEAN, T_STD, T_EPS
 WAVES = (32., 64., 128., 256., 512., 1024.)                           # mm: two 16 mm patches up to about a leg
 
@@ -34,13 +35,15 @@ class Detail(nn.Module):
     its output to the patch prediction. 3x3 convolutions, so it also sees across patch seams. Starts as zero."""
     def __init__(s, d, patch, w, depth=3):
         super().__init__(); s.p, s.w = patch, w; s.inp = nn.Conv2d(2, w, 3, padding=1); s.place = nn.Parameter(torch.zeros(1, w, patch, patch))
-        s.mod = nn.ModuleList([nn.Linear(d, 2 * w) for _ in range(depth)]); s.conv = nn.ModuleList([nn.Sequential(nn.Conv2d(w, 4 * w, 3, padding=1), nn.SiLU(), nn.Conv2d(4 * w, w, 1)) for _ in range(depth)])
+        s.mod = nn.ModuleList([nn.Linear(d, 2 * w) for _ in range(depth)]); s.conv = nn.ModuleList([nn.Sequential(nn.Conv2d(w, w, 3, padding=1, groups=w), nn.Conv2d(w, 2 * w, 1), nn.SiLU(), nn.Conv2d(2 * w, w, 1)) for _ in range(depth)])
         s.out = nn.Conv2d(w, 1, 3, padding=1); nn.init.zeros_(s.out.weight); nn.init.zeros_(s.out.bias)
     def forward(s, z, mask, f):                                       # z, mask: N,H,W; f: N,P,d trunk features
         N, H, W = z.shape; g = H // s.p; h = s.inp(torch.stack([z, mask], 1)) + s.place.repeat(1, 1, g, g)
         for m, c in zip(s.mod, s.conv):
-            a, b = m(f).view(N, g, g, 2 * s.w).permute(0, 3, 1, 2).repeat_interleave(s.p, 2).repeat_interleave(s.p, 3).chunk(2, 1)
-            h = h + c(F.group_norm(h, 1) * (1 + a) + b)
+            ab = m(f).view(N, g, g, 2 * s.w).permute(0, 3, 1, 2)
+            def step(h, ab, c=c):
+                a, b = ab.repeat_interleave(s.p, 2).repeat_interleave(s.p, 3).chunk(2, 1); return h + c(F.group_norm(h, 1) * (1 + a) + b)
+            h = checkpoint(step, h, ab, use_reentrant=False) if s.training else step(h, ab)       # full-resolution activations are recomputed on the way back to save memory
         return s.out(h)[:, 0]
 
 class ViewModel(nn.Module):
