@@ -23,9 +23,11 @@ tilt_sd = float(np.radians(np.std([l.leg[0] * 90 for l in legs]))) / 4
 ds = VD.Windows(legs, tone, tilt_sd=tilt_sd, guides=GUIDES); dl = torch.utils.data.DataLoader(ds, batch_size=BATCH, num_workers=min(10, os.cpu_count()), persistent_workers=True, drop_last=True, collate_fn=VD.collate)
 model = VM.ViewModel().to(dev); ema = copy.deepcopy(model).requires_grad_(False); opt = torch.optim.AdamW(model.parameters(), lr=LR, betas=(0.9, 0.95), weight_decay=0.0); step = 0; log = []
 try:
-    ck = torch.load(hf_hub_download(repo, OUT + '/last.pt', repo_type='dataset', token=tok), map_location=dev)
+    ck = torch.load(hf_hub_download(repo, OUT + '/last.pt', repo_type='dataset', token=tok, revision=os.environ.get('REV') or None), map_location=dev, weights_only=False)   # our own checkpoint; its log holds numpy numbers
     model.load_state_dict(ck['model']); ema.load_state_dict(ck['ema']); opt.load_state_dict(ck['opt']); step = ck['step']; log = ck['log']; tone.q = np.asarray(ck['tone'], np.float32); print('resumed at', step, flush=True)
-except Exception as e: print('fresh start (%s)' % type(e).__name__, flush=True)
+except Exception as e:
+    print('fresh start (%s)' % type(e).__name__, flush=True)
+    if os.environ.get('MUST_RESUME'): raise
 print('params %.1fM batch %d guides %s' % (sum(p.numel() for p in model.parameters()) / 1e6, BATCH, GUIDES), flush=True)
 dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16; scaler = torch.amp.GradScaler(enabled=dt == torch.float16)
 def pieces(hu, seg):
