@@ -420,4 +420,4 @@ so this does not say which one hurts; it says the pair is not a short cut. Decis
 the compute on more training and more scans (1,588 are cut and stored, 554 are used).
 
 Note: the `v_detail` folder in storage also holds pictures copied from `v_leg` (steps 2,000, 4,000, 9,000 and
-12,000 uploaded in the commit "v_detail step 1472"); only its step-6,000 files, `last.pt` and `log.json` are its own.
+12,000 uploaded in the commit "v_detail step 1472", the last later overwritten by its own); its own files are those of steps 6,000 and 12,000, `last.pt` and `log.json`.
