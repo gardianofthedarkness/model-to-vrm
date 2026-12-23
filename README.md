@@ -3,6 +3,35 @@
 Turn rough AI-generated 3D models of one character into a **fully parted, rigged, physics-driven figure** (VRM and
 baked motion), with agents doing the judging that hand rules cannot.
 
+## Latest research: MARROW 3.0 leg CT view model
+
+Instead of filling the whole body as one 3D token grid (the [v9 3D-token line](docs/interior-model-plan-v9.md)), **MARROW 3.0** treats CT generation like Atlas-style view synthesis along the body's middle lines: it cuts grey-value 2D views relative to bone frames and generates **7 lengthwise guide cuts first**, then **cross-sections conditioned on those guides**, using a pixel-space JiT flow-matching transformer (`45.1M` params) with 3D RoPE patch centers and relative 4×4 `pose_mix` encoding.
+
+![MARROW 3.0 leg view model output on the fictional elf character](docs/img/marrow3_elf_leg.png)
+
+*Generated from our fictional elf character's closed shell outline alone (no real CT scan or patient render is included in this repository). Source output: `m3_runs/v_leg/gen_012000/her_elf0_left.npz` (`v_leg`, 12,000 steps; display window `[-160, +240]` HU). Notice the continuous femur, patella, knee condyles, tibia/fibula, and hip socket across both the lengthwise guides and the cross-sections.*
+
+- **Design notes & results:** [docs/marrow-3.0.md](docs/marrow-3.0.md)
+- **Code (`research/marrow3/`):**
+  - [leg_chain.py](research/marrow3/leg_chain.py) — bone-frame landmarks, 4 mm watershed isolation, thigh/lower-leg stacks (`2.5 mm` step) and hip/knee cubes
+  - [m3v_data.py](research/marrow3/m3v_data.py) — unified `View` format (cross-sections + 7 lengthwise guides, joint tilt jitter, relative poses)
+  - [m3v_model.py](research/marrow3/m3v_model.py) — view model (`3D RoPE` + relative 4×4 `pose_mix` from [m3_model.py](research/marrow3/m3_model.py)), plus optional `Detail`/`edge` experiments
+  - [m3v_gen.py](research/marrow3/m3v_gen.py) — guides-first, then recursive key-first cross-section generation
+  - [m3v_train_job.py](research/marrow3/m3v_train_job.py), [m3v_her_job.py](research/marrow3/m3v_her_job.py), [m3v_show.py](research/marrow3/m3v_show.py) — training, inference, and sheet rendering
+  - [her_prep.py](research/marrow3/her_prep.py), [her_back.py](research/marrow3/her_back.py) — character shell preparation and warping generated stacks back to standing pose
+- **Leg experiment (`v_leg`, 554 ENHANCE.PET scans / 1,044 train legs / 56 held-out legs, batch 16 on L4):**
+
+  | Step | Hip (cross / along) | Thigh | Knee | Lower leg | Thigh bone pieces (real = 1) |
+  |---|---|---|---|---|---|
+  | 2,000 | .0191 / .0280 | .0132 / .0166 | .0053 / .0111 | .0081 / .0114 | 2 |
+  | 4,000 | .0154 / .0246 | .0110 / .0137 | .0041 / .0087 | .0065 / .0090 | 2 |
+  | 6,000 | .0139 / .0232 | .0101 / .0126 | .0037 / .0081 | .0060 / .0082 | 2 |
+  | 9,000 | .0130 / .0224 | .0095 / .0122 | .0034 / .0078 | .0056 / .0081 | 1 |
+  | 12,000 | .0125 / .0235 | .0091 / .0133 | .0032 / .0084 | .0054 / .0088 | 1 |
+
+- **Weights & outputs (private):** stored on Hugging Face at `gardianofthedarkness/totalsegmentator-ct-v201` under `m3_runs/v_leg/` (`last.pt`, 688.7 MB, `gen_006000/`, `gen_012000/`, `log.json`). Real CT validation sheets stay in private storage only.
+- **Current limits:** legs only so far (no arms/torso/hands/feet); `v_leg` used 554 of 1,588 stored leg scans; the `pose_mix` ablation (`s2_ab_plain`/`s2_ab_pose`) was stopped early; the `v_detail` per-pixel detail + edge-loss run was dropped as muddier and slower; `her_back.py` carries back thigh and lower-leg stacks only (not the hip/knee fans yet).
+
 ## Current state: bones and muscles inside a generated figure
 
 **Demo:** https://gardianofthedarkness.github.io/model-to-vrm/ (a recording and an interactive 3D viewer).
